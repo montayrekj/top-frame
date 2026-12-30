@@ -43,22 +43,16 @@ export const STATUS_WORDS = {
     'Reading the vibe',
     'Admiring the framing',
   ],
-  select: [
-    'Hunting duplicates',
-    'Sequencing the carousel',
-    'Narrowing it down',
-    'Finding the words',
-    'Digging through crates',
-    'Picking the soundtrack',
-    'Polishing hashtags',
-  ],
+  select: ['Grouping the moments', 'Hunting duplicates', 'Narrowing it down', 'Finding the cover', 'Sequencing the carousel'],
   captions: ['Finding the words', 'Rewriting', 'Digging through crates', 'Polishing hashtags', 'Picking the soundtrack'],
   review: [
     'Checking for blinks',
     'Looking closer at faces',
+    'Finding the words',
     'Spotting messy tables',
+    'Picking the soundtrack',
     'Making sure everyone looks good',
-    'Swapping out the awkward ones',
+    'Polishing hashtags',
   ],
 };
 

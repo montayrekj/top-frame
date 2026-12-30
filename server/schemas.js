@@ -10,8 +10,9 @@ export const scoresSchema = {
       index: { type: 'integer', description: 'Global image index from the [Image N] label' },
       score: { type: 'number', minimum: 1, maximum: 10 },
       people: { type: 'integer', description: 'How many people are clearly visible (0 if none)' },
+      scene: { type: 'string', description: 'What is happening, in at most 12 plain words' },
     },
-    required: ['index', 'score', 'people'],
+    required: ['index', 'score', 'people', 'scene'],
   },
 };
 
@@ -23,6 +24,7 @@ export const REVIEW_ISSUES = [
   'looking_away',
   'messy_scene',
   'cut_off',
+  'obstructed',
   'blurry',
 ];
 
@@ -33,8 +35,9 @@ export const reviewSchema = {
     properties: {
       index: { type: 'integer', description: 'original_index from the [Photo … ] label' },
       issues: { type: 'array', items: { type: 'string', enum: REVIEW_ISSUES } },
+      overall: { type: 'integer', minimum: 1, maximum: 10, description: 'Would a friend post this? 1–10' },
     },
-    required: ['index', 'issues'],
+    required: ['index', 'issues', 'overall'],
   },
 };
 

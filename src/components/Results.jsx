@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PhotoGrid from './PhotoGrid';
 import Sheet from './Sheet';
 import { IconCheck, IconClose, IconCopy, IconDownload, IconExpand, IconExternal, IconMusic, IconRefresh, IconShare } from './Icons';
@@ -24,10 +24,14 @@ const frameRatio = (cover) => {
   return Math.min(1.91, Math.max(0.8, r));
 };
 
-function Carousel({ picks, stale, onSwap, onRemove }) {
+function Carousel({ picks, stale, onSwap, onRemove, altOf = (p) => p.name }) {
   const track = useRef(null);
   const [active, setActive] = useState(0);
   const [viewing, setViewing] = useState(null); // photo shown full size
+  // Removing the last slide: step back so the active slide still exists.
+  useEffect(() => {
+    if (active > picks.length - 1) setActive(Math.max(0, picks.length - 1));
+  }, [active, picks.length]);
   const onScroll = (e) => {
     const el = e.currentTarget;
     setActive(Math.round(el.scrollLeft / el.clientWidth));
@@ -43,7 +47,7 @@ function Carousel({ picks, stale, onSwap, onRemove }) {
         {picks.map((photo, i) => (
           <figure className="slide" key={photo.id} aria-label={`Photo ${i + 1} of ${picks.length}`}>
             <button className="slide-open" onClick={() => setViewing(photo)} aria-label={`View photo ${i + 1} full size`}>
-              <img src={photo.uri} alt={photo.name} decoding="async" />
+              <img src={photo.uri} alt={altOf(photo)} decoding="async" />
               <span className="slide-expand" aria-hidden="true">
                 <IconExpand size={16} />
               </span>
@@ -75,7 +79,7 @@ function Carousel({ picks, stale, onSwap, onRemove }) {
             <h2 id="viewing-title" className="visually-hidden">
               {viewing.name}
             </h2>
-            <img className="preview-img" src={viewing.uri} alt={viewing.name} />
+            <img className="preview-img" src={viewing.uri} alt={altOf(viewing)} />
             {(onSwap || onRemove) && (
               <div className="preview-bar">
                 <p>Not feeling this one?</p>
@@ -95,7 +99,9 @@ function Carousel({ picks, stale, onSwap, onRemove }) {
                     <button
                       className="btn btn-primary"
                       onClick={() => {
-                        if (onSwap(viewing)) setViewing(null);
+                        // stay in the viewer on the new shot, so you can swap again or close
+                        const next = onSwap(viewing);
+                        if (next) setViewing(next);
                       }}
                     >
                       Swap for another
@@ -202,15 +208,16 @@ export default function Results({
       </header>
 
       <Carousel
-        key={selectedIndices.join(',')}
+        key={results.rerolls ?? 0} // a re-roll starts at slide 1; swaps and removals keep your place
         picks={picks}
         stale={rerolling}
+        altOf={(photo) => scores?.find((s) => s.index === photos.indexOf(photo))?.scene || photo.name}
         onSwap={
           onSwapPick &&
           ((photo) => {
-            const ok = onSwapPick(photos.indexOf(photo));
-            showFlash(ok ? 'Swapped in another shot' : 'No other shots left to swap in');
-            return ok;
+            const next = onSwapPick(photos.indexOf(photo));
+            showFlash(next !== null ? 'Swapped in another shot' : 'No other shots left to swap in');
+            return next !== null ? photos[next] : null;
           })
         }
         onRemove={onRemovePick && ((photo) => onRemovePick(photos.indexOf(photo)))}

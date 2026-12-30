@@ -210,7 +210,9 @@ export function useCurator() {
         note: note.trim(),
         detailOf: prepareDetail,
       });
-      setResults((prev) => (prev ? { ...prev, selectedIndices, review, momentOf, momentCount } : prev));
+      setResults((prev) =>
+        prev ? { ...prev, selectedIndices, review, momentOf, momentCount, rerolls: (prev.rerolls ?? 0) + 1 } : prev
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -223,9 +225,9 @@ export function useCurator() {
     (index) => {
       if (!results) return false;
       const next = swapPick({ photos, results, index });
-      if (!next) return false;
+      if (!next) return null;
       setResults((prev) => (prev ? { ...prev, selectedIndices: next } : prev));
-      return true;
+      return next[results.selectedIndices.indexOf(index)]; // the photo now in that slot
     },
     [photos, results]
   );
@@ -247,6 +249,7 @@ export function useCurator() {
         api,
         photos,
         selectedIndices: results.selectedIndices,
+        scores: results.scores,
         mood,
         note: note.trim(),
       });

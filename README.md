@@ -95,16 +95,16 @@ The client runs the pipeline (`src/core/curate.js`) as small, stateless requests
 1. **On the device (free):** look-alikes collapse to their sharpest frame; clearly blurry photos are set aside.
 2. **Score** (`/api/score`, parallel batches of ~30, 640px, low resolution): a 1–10 score per photo, including how people look (eyes, mouths, clutter), plus a people count.
 3. **Select** (`/api/select`, one request, 2× the count up to 100 candidates; 384px when needed): the AI groups the shortlist into *moments*, then picks at most one per moment. The device enforces that (and merges back-to-back frames that look alike), topping up to the exact count from unused moments, then from the most different-looking second angles.
-4. **Captions** (`/api/captions`, in parallel with select): from the top 12 shots.
-5. **Review** (`/api/review`, only the photos about to be shown, 960px copies made from the originals on demand): group shots at high resolution, other photos with people at medium, no-people photos skipped. Flagged picks (closed eyes, mid-word mouths, asleep, clutter, cut-off heads, blur) are replaced in place with clean candidates. One round, verdicts reused by re-rolls.
+4. **Captions** (`/api/captions`, after the pick, in parallel with review): written from the actual carousel — every pick's scene description (from scoring) in order, plus the first 4 images — so they only mention what's in the photos.
+5. **Review** (`/api/review`, only the photos about to be shown, 960px copies made from the originals on demand): group shots at high resolution, other photos with people at medium, no-people photos skipped. Each photo gets named defects (closed eyes, mid-word mouths, asleep, clutter, accidental blockers, cut-off heads, blur) and a whole-photo "would a friend post this?" rating; flagged or weak (≤ 5/10) picks are replaced in place with clean candidates. One round, verdicts reused by re-rolls.
 
 Re-roll re-runs only steps 3 and 5 (new photos only). Swap and Remove on a result are free (no AI).
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `POST /api/score` | `{ mood, note, startIndex, photos[] }` | `{ scores: [{ index, score, people }] }` |
+| `POST /api/score` | `{ mood, note, startIndex, photos[] }` | `{ scores: [{ index, score, people, scene }] }` |
 | `POST /api/select` | `{ mood, note, count, previous?, candidates: [{ index, score, photo, shot?, takenAt? }] }` (≤ 120) | `{ selectedIndices, moments: number[][] }` |
-| `POST /api/review` | `{ detail: 'high'\|'medium', items: [{ index, photo }] }` | `{ reviews: [{ index, issues[] }] }` |
+| `POST /api/review` | `{ detail: 'high'\|'medium', items: [{ index, photo }] }` | `{ reviews: [{ index, issues[], overall }] }` |
 | `POST /api/captions` | `{ mood, photos[] }` | `{ captions: [{ tone, text }], songs: [{ title, artist, reason }] }` |
 
 Errors come back as `{ error }` with a user-readable message.

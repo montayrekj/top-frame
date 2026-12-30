@@ -1,13 +1,69 @@
 import { useEffect, useRef, useState } from 'react';
 import Sheet from './Sheet';
+import { IconCheck } from './Icons';
 import { PATIENCE_LINES, STATUS_WORDS } from '../core/config';
 
-const STOPS = [
+const STEPS = [
   { id: 'score', label: 'Score' },
-  { id: 'select', label: 'Pick' },
+  { id: 'pick', label: 'Pick' },
   { id: 'write', label: 'Write' },
-  { id: 'review', label: 'Check' },
+  { id: 'check', label: 'Check' },
 ];
+
+/**
+ * Where each step stands. Pick runs first; then Write (captions from the actual picks) runs in
+ * parallel with Check, so both can be working at once. Fill is 0–1 for steps with a real count;
+ * `working` steps without one (a single request) creep slowly until they return.
+ * @returns {{ id, label, state: 'done'|'current'|'working'|'todo', fill: number }[]}
+ */
+function stepStates(progress) {
+  const stage = progress?.stage ?? 'score';
+  const ratio = progress?.total ? Math.min(1, (progress.done ?? 0) / progress.total) : 0;
+  return STEPS.map((step) => {
+    if (step.id === 'score') {
+      return stage === 'score' ? { ...step, state: 'current', fill: ratio } : { ...step, state: 'done', fill: 1 };
+    }
+    if (step.id === 'check') {
+      return stage === 'review' ? { ...step, state: 'current', fill: ratio } : { ...step, state: 'todo', fill: 0 };
+    }
+    if (stage === 'score') return { ...step, state: 'todo', fill: 0 };
+    if (step.id === 'pick') {
+      return progress?.picked ? { ...step, state: 'done', fill: 1 } : { ...step, state: 'working', fill: 0 };
+    }
+    // write: starts once the picks are in
+    if (progress?.written) return { ...step, state: 'done', fill: 1 };
+    return progress?.picked ? { ...step, state: 'working', fill: 0 } : { ...step, state: 'todo', fill: 0 };
+  });
+}
+
+/** Four segments that fill as the work happens, labelled underneath: the bar IS the steps. */
+function Steps({ progress, pct }) {
+  const steps = stepStates(progress);
+  const active = steps.filter((s) => s.state === 'current' || s.state === 'working');
+  return (
+    <div
+      className="steps"
+      role="progressbar"
+      aria-label="Curation progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+      aria-valuetext={active.length ? `${pct}%: ${active.map((s) => s.label).join(' and ')}` : `${pct}%`}
+    >
+      {steps.map((s) => (
+        <div key={s.id} className={`step is-${s.state}`}>
+          <span className="step-bar">
+            <span className="step-fill" style={{ '--fill': Math.max(s.state === 'current' ? 0.04 : 0, s.fill) }} />
+          </span>
+          <span className="step-label">
+            {s.state === 'done' && <IconCheck size={13} />}
+            {s.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -102,24 +158,21 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
   const pct = Math.round((progress?.fraction ?? 0) * 100);
   const shortlist = progress?.shortlist ?? [];
 
-  // "Pick" and "Write" run in parallel; Write lights up once one of them has finished.
   const reviewing = stage === 'review';
-  const reached = {
-    score: true,
-    select: stage === 'select' || reviewing,
-    write: (stage === 'select' && progress?.done >= 1) || reviewing,
-    review: reviewing,
-  };
-
+  const top = progress?.poolSize || shortlist.length;
   const detail = reviewing
-    ? `Double-checking your picks up close${progress?.total ? ` · ${Math.min(progress.done, progress.total)} of ${progress.total}` : ''}`
+    ? `Checking faces up close${progress?.total ? ` · ${Math.min(progress.done, progress.total)} of ${progress.total}` : ''}${
+        progress?.written ? '' : ' · writing captions'
+      }`
     : stage === 'score'
       ? progress?.done
         ? `Scored ${progress.done} of ${progress.total} photos`
         : `Looking at ${progress?.total ?? photos.length} photos`
-      : progress?.done >= 1
-        ? 'Almost there'
-        : `Choosing from your top ${progress?.poolSize || shortlist.length || 'shots'} and writing captions`;
+      : progress?.picked
+        ? 'Picks ready · writing your captions'
+        : progress?.count && top && top <= progress.count
+          ? `Picking your best ${progress.count}, one per moment`
+          : `Picking ${progress?.count ? `${progress.count} ` : ''}from your top ${top}, one per moment`;
 
   const patience = [...PATIENCE_LINES].reverse().find(([after]) => secs >= after)?.[1];
 
@@ -141,27 +194,11 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
       <p className="status-word" aria-hidden="true">
         <span key={word}>{word}…</span>
       </p>
-      <div
-        className="progress-track progress-track-live"
-        role="progressbar"
-        aria-label="Curation progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-      >
-        <div className="progress-fill" style={{ transform: `scaleX(${Math.max(0.03, pct / 100)})` }} />
-      </div>
+      <Steps progress={progress} pct={pct} />
       <p className="progress-detail" aria-live="polite">
         {detail}
         {patience && <span className="patience"> · {patience}</span>}
       </p>
-      <ol className="stops" aria-hidden="true">
-        {STOPS.map((s) => (
-          <li key={s.id} className={reached[s.id] ? 'on' : ''}>
-            {s.label}
-          </li>
-        ))}
-      </ol>
       <button className="btn btn-quiet btn-block" onClick={onCancel}>
         Cancel
       </button>

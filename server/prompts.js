@@ -23,7 +23,7 @@ Sharpness is a hard requirement: if the main subject shows motion blur, camera s
 
 People must look good. Score 5 or lower when a main person has closed or half-closed eyes, is caught mid-word or mid-chew with an unflattering open mouth, is asleep or slumped, pulls an awkward expression, or looks away in a posed shot; also when clutter dominates the frame (dirty plates, a messy table, trash) or a main person's head is cut off. Genuine laughter and candid joy are great, not flaws.
 
-Return a JSON array with one {"index": <global_index>, "score": <1-10, decimals allowed>, "people": <how many people are clearly visible, 0 if none>} per image.`;
+Return a JSON array with one {"index": <global_index>, "score": <1-10, decimals allowed>, "people": <how many people are clearly visible, 0 if none>, "scene": <what is happening in at most 12 plain words, e.g. "couple posing with the priest in the kitchen">} per image. Describe only what is visible; no names.`;
 }
 
 export function diversityPrompt({ mood, note = '', poolSize, targetCount, previous = [] }) {
@@ -49,8 +49,14 @@ STEP 2 — PICKS. Choose ${targetCount} photos:
 Return JSON: {"moments": [[original_index, …], …], "picks": [original_index, … in carousel order]}.`;
 }
 
-export function captionSongPrompt({ mood, note = '', selectedCount }) {
-  return `You are a creative Instagram content strategist. I've selected ${selectedCount} photos for an Instagram carousel post.
+export function captionSongPrompt({ mood, note = '', selectedCount, scenes = [] }) {
+  return `You are a creative Instagram content strategist. I've selected ${selectedCount} photos for an Instagram carousel post.${
+    scenes.length
+      ? `\n\nThe carousel, in order (a few of the photos are attached above for the look and feel):\n${scenes
+          .map((s, i) => `${i + 1}. ${s}`)
+          .join('\n')}\n\nWrite about what these photos actually show. Don't mention anything that isn't in them.`
+      : ''
+  }
 
 ${moodLine(mood, (m) => `Post mood / theme: "${m}"`, 'No specific mood — derive the vibe from the photos.')}
 
@@ -76,16 +82,19 @@ export function reviewPrompt() {
   return `You are the last quality check before these photos are posted to Instagram. They were already chosen as the best of a larger set; now look CLOSELY at each one, especially every visible face.
 
 For each photo, list any CLEAR problems from this list (use these exact codes):
-- eyes_closed: a main person's eyes are closed or half-closed mid-blink (not a deliberate expression like laughing with eyes scrunched)
+- eyes_closed: a main person's eyes are closed, half-closed mid-blink, or lowered so far that they read as closed (not a deliberate expression like laughing with eyes scrunched)
 - awkward_mouth: a main person is caught mid-word or mid-chew with an unflattering open mouth (genuine laughing or singing is fine)
 - asleep: someone prominent is sleeping or slumped
 - awkward_expression: a main person grimaces, sneezes, or is caught in an unflattering face
 - looking_away: in a posed group shot, a main person is looking away or distracted
 - messy_scene: clutter dominates the frame (dirty plates, trash, a messy table) or the background is unflattering
+- obstructed: an accidental blocker close to the camera (a blurry head, shoulder or object) covers a big part of the frame and hides what the photo is about. NOT for deliberate over-the-shoulder framing where the main action is clearly visible (e.g. guests watching a ceremony from behind)
 - cut_off: in a photo where people are the main subject (a portrait or group shot), a main person's head or face is cut by the frame edge. Not for detail, food, pet or action shots where the person is incidental
 - blurry: the main subject is blurry or out of focus (a blurred background behind a sharp subject is fine)
 
 Only flag problems a friend would notice and not want posted. People in the far background count only if they are prominent. If a photo is fine, return an empty list for it.
 
-Return a JSON array with one {"index": <original_index>, "issues": [codes]} per photo.`;
+Then judge the photo AS A WHOLE: would a friend proudly post it? Consider the moment, how everyone looks, the composition, what fills the frame, and whether it tells the story of the event. Key moments of the occasion (a ceremony, a ritual, a toast, a speech, a cake cutting) are worth keeping even when shot from behind or without faces, as long as the action is clear. Give "overall" from 1 to 10: 8–10 a great keeper, 6–7 fine, 5 or lower a weak photo you would leave out (an awkward moment, the main people not looking good, a messy or blocked frame, nothing happening).
+
+Return a JSON array with one {"index": <original_index>, "issues": [codes], "overall": <1-10>} per photo.`;
 }

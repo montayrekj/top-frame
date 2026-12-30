@@ -13,7 +13,7 @@ const SCORE_BATCH = 30; // photos per /api/score request (~2–2.5 MB at 640px);
 const SCORE_CONCURRENCY = 5; // a 230-photo roll is ~8 batches; Flash-Lite free tier allows 15 requests/min
 const MAX_POOL = 40; // candidates sent to /api/select; big picks get ~2× their count (more moments)…
 const MAX_POOL_BIG = 100; // …up to this (384px copies keep it under the upload limit)
-const CAPTION_PHOTOS = 12; // captions only need the vibe: the top shots are plenty
+const CAPTION_PHOTOS = 4; // captions read every pick's scene description, plus a few images for the look
 // Final review: group shots (3+ people) get the high-detail look; photos without people are skipped.
 const REVIEW_GROUP = 3;
 const REVIEW_BATCH = 8; // photos per /api/review request (also packed by size): small = fast in parallel
@@ -46,6 +46,7 @@ export const poolSizeFor = (count, total) =>
  * don't look like the same scene as anything already picked.
  */
 async function pickFromPool({ api, photos, pool, count, mood, note, previous, signal }) {
+  const sceneOf = (i) => pool.find((p) => p.index === i)?.scene;
   const uploads = photos.map((p) => p.upload);
   // One request carries every candidate: 640px copies when they fit, otherwise the 384px copies.
   const fullFit = fitRequest(pool, (s) => uploads[s.index]);
@@ -59,6 +60,7 @@ async function pickFromPool({ api, photos, pool, count, mood, note, previous, si
         index,
         score,
         photo: uploadFor(index),
+        scene: sceneOf?.(index) || undefined,
         shot: photos[index].shot ?? undefined,
         takenAt: photos[index].takenAt ?? undefined,
       })),
@@ -289,27 +291,18 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     );
     scored += indices.length;
     onProgress({ stage: 'score', done: scored, total: send.length });
-    return scores.map((s) => ({ index: send[s.index], score: s.score, people: s.people ?? null }));
+    return scores.map((s) => ({ index: send[s.index], score: s.score, people: s.people ?? null, scene: s.scene || '' }));
   });
   const scores = batchResults.flat().sort((a, b) => a.index - b.index);
 
-  // 2 + 3 run in parallel. Selection picks a varied, duplicate-free set; captions only need the
-  //    overall vibe, so they're written from the top distinct shots instead of waiting for it.
+  // 2. Selection: one request over the shortlist.
   const ranked = [...scores].sort((a, b) => b.score - a.score);
   const pool = takeDistinct(ranked, poolSizeFor(count, ranked.length), (s) => photos[s.index]);
-  const captionSet = fitRequest(pool.slice(0, Math.min(count, CAPTION_PHOTOS)), (s) => uploads[s.index]);
   const shortlist = pool.slice(0, 9).map((s) => s.index);
-
-  let finished = 0;
-  const tick = (result) => {
-    onProgress({ stage: 'select', done: ++finished, total: 2, shortlist, poolSize: pool.length });
-    return result;
-  };
-  onProgress({ stage: 'select', done: 0, total: 2, shortlist, poolSize: pool.length });
-  const captionsTask = api
-    .captions({ photos: captionSet.map((s) => uploads[s.index]), mood, note }, signal)
-    .then(tick);
-  const selectTask = pickFromPool({ api, photos, pool, count, mood, note, signal }).then(tick);
+  const flags = { picked: false, written: false };
+  const report = (stage, extra = {}) =>
+    onProgress({ stage, ...flags, count, shortlist, poolSize: pool.length, done: 0, total: 1, ...extra });
+  report('select');
 
   // Start the large copies for the likely picks while the selector thinks (device work, no tokens).
   if (detailOf) {
@@ -318,17 +311,38 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
       .slice(0, count + 4)
       .forEach((p) => detailOf(photos[p.index]).catch(() => {}));
   }
+  const { selectedIndices: chosen, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, signal });
+  flags.picked = true;
 
-  const [{ selectedIndices: chosen, momentOf, momentCount }, { captions, songs, draft }] = await Promise.all([selectTask, captionsTask]);
-
-  // 4. Final review of just the photos about to be shown, at higher detail; flagged ones swapped.
+  // 3 + 4 in parallel: captions are written from the ACTUAL picks (their scene descriptions, in
+  // order, plus a few images), while the final review checks those picks up close.
+  const sceneOf = (i) => pool.find((p) => p.index === i)?.scene || '';
+  const reviewing = { done: 0, total: chosen.length };
+  const captionsTask = writeFor({ api, photos, picks: chosen, sceneOf, mood, note, signal }).then((r) => {
+    flags.written = true;
+    report(detailOf && api.review ? 'review' : 'select', reviewing);
+    return r;
+  });
   let selectedIndices = chosen;
   let review = { verdicts: {}, replaced: [] };
   if (detailOf && api.review) {
-    const r = await reviewAndReplace({ api, photos, pool, picks: chosen, momentOf, detailOf, signal, onProgress });
+    const r = await reviewAndReplace({
+      api,
+      photos,
+      pool,
+      picks: chosen,
+      momentOf,
+      detailOf,
+      signal,
+      onProgress: (p) => {
+        Object.assign(reviewing, { done: p.done, total: p.total });
+        report('review', { ...reviewing, shortlist: p.shortlist });
+      },
+    });
     selectedIndices = r.selectedIndices;
     review = { verdicts: r.verdicts, replaced: r.replaced };
   }
+  const { captions, songs, draft } = await captionsTask;
 
   return {
     review,
@@ -340,7 +354,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     songs,
     draft: draft || '',
     culled: { similar, blurry },
-    pool: pool.map(({ index, score, people }) => ({ index, score, people })), // kept for re-roll and swaps
+    pool: pool.map(({ index, score, people, scene }) => ({ index, score, people, scene })), // kept for re-roll and swaps
   };
 }
 
@@ -381,8 +395,15 @@ export function swapPick({ photos, results, index }) {
   return picks.map((i) => (i === index ? pick.index : i));
 }
 
-/** Just step 3 again — fresh captions/songs for an existing selection. */
-export async function recaption({ api, photos, selectedIndices, mood, note = '', signal }) {
-  const fit = fitRequest(selectedIndices.slice(0, CAPTION_PHOTOS), (i) => photos[i].upload);
-  return api.captions({ photos: fit.map((i) => photos[i].upload), mood, note }, signal);
+/** Captions for a set of picks: every pick's scene description in order, plus the first few images. */
+function writeFor({ api, photos, picks, sceneOf, mood, note, signal }) {
+  const fit = fitRequest(picks.slice(0, CAPTION_PHOTOS), (i) => photos[i].upload);
+  const scenes = picks.map((i) => sceneOf(i)).filter(Boolean);
+  return api.captions({ photos: fit.map((i) => photos[i].upload), scenes: scenes.length === picks.length ? scenes : [], mood, note }, signal);
+}
+
+/** Just the caption step again — fresh captions/songs for an existing selection. */
+export async function recaption({ api, photos, selectedIndices, scores = [], mood, note = '', signal }) {
+  const sceneOf = (i) => scores.find((s) => s.index === i)?.scene || '';
+  return writeFor({ api, photos, picks: selectedIndices, sceneOf, mood, note, signal });
 }

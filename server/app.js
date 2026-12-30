@@ -109,10 +109,11 @@ app.post(
       ? body.previous.filter((i) => Number.isInteger(i)).slice(0, MAX_PHOTOS_PER_REQUEST)
       : [];
     return selectDiverse({
-      candidates: candidates.map(({ index, score, photo, shot, takenAt }) => ({
+      candidates: candidates.map(({ index, score, photo, shot, takenAt, scene }) => ({
         index,
         score,
         photo,
+        scene: typeof scene === 'string' ? scene.slice(0, 120) : undefined,
         shot: Number.isInteger(shot) ? shot : undefined,
         takenAt: Number.isFinite(takenAt) ? takenAt : undefined,
       })),
@@ -128,7 +129,9 @@ app.post(
   '/api/captions',
   route(async (body) => {
     requirePhotos(body.photos);
-    return writeCaptions({ photos: body.photos, mood: moodOf(body), note: noteOf(body) });
+    // What each photo in the carousel shows, in order (from scoring): captions describe the real set.
+    const scenes = Array.isArray(body.scenes) ? body.scenes.slice(0, 60).map((s) => String(s ?? '').slice(0, 120)) : [];
+    return writeCaptions({ photos: body.photos, mood: moodOf(body), note: noteOf(body), scenes });
   })
 );
 

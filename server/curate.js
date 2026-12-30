@@ -26,6 +26,7 @@ const CLOSE_LOOK = { media: MediaResolution.MEDIA_RESOLUTION_MEDIUM, thinking: T
 // moved to the review pass, which only looks at the photos about to be shown.
 const SELECT = { media: MediaResolution.MEDIA_RESOLUTION_LOW, thinking: ThinkingLevel.LOW };
 // Review: group shots need HIGH to see eyes; other photos with people are fine at MEDIUM.
+const WEAK_OVERALL = 5; // review's "would a friend post this?" at or below this → swap it out
 const REVIEW = {
   high: { media: MediaResolution.MEDIA_RESOLUTION_HIGH, thinking: ThinkingLevel.MINIMAL },
   medium: { media: MediaResolution.MEDIA_RESOLUTION_MEDIUM, thinking: ThinkingLevel.MINIMAL },
@@ -116,9 +117,13 @@ export async function scoreBatch({ photos, startIndex = 0, mood = '', note = '' 
   const raw = await ask(`score ${startIndex}–${end - 1}`, parts, scoringPrompt({ mood, note, batchStart: startIndex }), scoresSchema, FAST);
 
   const byIndex = new Map();
-  for (const { index, score, people } of raw) {
+  for (const { index, score, people, scene } of raw) {
     if (Number.isInteger(index) && index >= startIndex && index < end && Number.isFinite(score)) {
-      byIndex.set(index, { score: Math.max(0, Math.min(10, score)), people: Number.isInteger(people) ? Math.max(0, people) : null });
+      byIndex.set(index, {
+        score: Math.max(0, Math.min(10, score)),
+        people: Number.isInteger(people) ? Math.max(0, people) : null,
+        scene: String(scene ?? '').slice(0, 120),
+      });
     }
   }
   // Every photo gets a score, even if the model skipped one.
@@ -126,6 +131,7 @@ export async function scoreBatch({ photos, startIndex = 0, mood = '', note = '' 
     index: startIndex + i,
     score: byIndex.get(startIndex + i)?.score ?? 0,
     people: byIndex.get(startIndex + i)?.people ?? null,
+    scene: byIndex.get(startIndex + i)?.scene ?? '',
   }));
 }
 
@@ -137,11 +143,11 @@ export async function scoreBatch({ photos, startIndex = 0, mood = '', note = '' 
 const clockOf = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 19) : null);
 
 export async function selectDiverse({ candidates, count, mood = '', note = '', previous = [] }) {
-  const parts = candidates.flatMap(({ index, score, photo, shot, takenAt }) => [
+  const parts = candidates.flatMap(({ index, score, photo, shot, takenAt, scene }) => [
     {
       text: `[original_index:${index} | score:${Number(score).toFixed(1)}${Number.isInteger(shot) ? ` | shot:${shot}` : ''}${
         clockOf(takenAt) ? ` | time:${clockOf(takenAt)}` : ''
-      }]`,
+      }${scene ? ` | scene: ${scene}` : ''}]`,
     },
     imagePart(photo),
   ]);
@@ -160,12 +166,12 @@ export async function selectDiverse({ candidates, count, mood = '', note = '', p
  * @returns {Promise<{ captions: {tone:string, text:string}[], songs: {title:string, artist:string, reason:string}[],
  *   draft: string }>}  draft = the user's own caption, completed and polished ('' if their note wasn't a caption)
  */
-export async function writeCaptions({ photos, mood = '', note = '' }) {
+export async function writeCaptions({ photos, mood = '', note = '', scenes = [] }) {
   const parts = photos.flatMap((photo, pos) => [{ text: `[Selected Photo ${pos + 1}]` }, imagePart(photo)]);
   const { captions, songs, draft } = await ask(
     'captions',
     parts,
-    captionSongPrompt({ mood, note, selectedCount: photos.length }),
+    captionSongPrompt({ mood, note, selectedCount: scenes.length || photos.length, scenes }),
     captionSongSchema,
     FAST,
     CAPTION_MODEL
@@ -207,9 +213,13 @@ export async function reviewPhotos({ items, detail = 'high' }) {
   const valid = new Set(items.map((i) => i.index));
   const allowed = new Set(REVIEW_ISSUES);
   const byIndex = new Map();
-  for (const { index, issues } of raw ?? []) {
-    if (valid.has(index)) byIndex.set(index, [...new Set((issues ?? []).filter((x) => allowed.has(x)))]);
+  for (const { index, issues, overall } of raw ?? []) {
+    if (!valid.has(index)) continue;
+    const list = [...new Set((issues ?? []).filter((x) => allowed.has(x)))];
+    // The whole-photo judgement: a weak photo is swapped even when no single defect is named.
+    if (Number.isFinite(overall) && overall <= WEAK_OVERALL) list.push('weak_overall');
+    byIndex.set(index, { issues: list, overall: Number.isFinite(overall) ? overall : null });
   }
   // A photo the model skipped is treated as fine (never drop a pick on a missing answer).
-  return items.map(({ index }) => ({ index, issues: byIndex.get(index) ?? [] }));
+  return items.map(({ index }) => ({ index, issues: byIndex.get(index)?.issues ?? [], overall: byIndex.get(index)?.overall ?? null }));
 }
