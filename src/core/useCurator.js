@@ -2,7 +2,7 @@
 // only the `platform/*` adapters it imports need native implementations.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiClient } from './api';
-import { curate, recaption } from './curate';
+import { curate, recaption, reroll } from './curate';
 import { mapLimit, withTimeout } from './async';
 import { MAX_SELECT } from './config';
 import { preparePhoto, releasePhoto, prepareConcurrency } from '../platform/photos';
@@ -43,6 +43,7 @@ export function useCurator() {
   const [progress, setProgress] = useState(null);
   const [results, setResults] = useState(null);
   const [recaptioning, setRecaptioning] = useState(false);
+  const [rerolling, setRerolling] = useState(false);
   const [error, setError] = useState('');
   const abortRef = useRef(null);
   const photosRef = useRef(photos);
@@ -192,6 +193,29 @@ export function useCurator() {
     setProgress(null);
   }, []);
 
+  /** A different mix from the same shortlist: one selection request, scores and captions kept.
+   *  Doesn't count as a new curation. */
+  const rerollPicks = useCallback(async () => {
+    if (!results || rerolling) return;
+    setRerolling(true);
+    setError('');
+    try {
+      const { selectedIndices } = await reroll({
+        api,
+        photos,
+        results,
+        count: results.selectedIndices.length,
+        mood,
+        note: note.trim(),
+      });
+      setResults((prev) => (prev ? { ...prev, selectedIndices } : prev));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRerolling(false);
+    }
+  }, [api, photos, results, rerolling, mood, note]);
+
   /** Fresh captions & songs for the current selection, without re-scoring. */
   const newCaptions = useCallback(async () => {
     if (!results || recaptioning) return;
@@ -245,6 +269,8 @@ export function useCurator() {
     analyze,
     cancel,
     newCaptions,
+    rerolling,
+    rerollPicks,
     startOver,
   };
 }

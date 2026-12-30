@@ -93,11 +93,16 @@ app.post(
     const { candidates } = body;
     requirePhotos(candidates?.map?.((c) => c?.photo), 'candidates');
     if (!candidates.every((c) => Number.isInteger(c.index))) throw new BadRequest('Each candidate needs an index.');
+    // A re-roll sends the previous selection so the new mix can differ from it.
+    const previous = Array.isArray(body.previous)
+      ? body.previous.filter((i) => Number.isInteger(i)).slice(0, MAX_PHOTOS_PER_REQUEST)
+      : [];
     const selectedIndices = await selectDiverse({
       candidates,
       count: clampCount(body.count),
       mood: moodOf(body),
       note: noteOf(body),
+      previous,
     });
     return { selectedIndices };
   })

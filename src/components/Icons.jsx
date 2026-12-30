@@ -173,3 +173,4 @@ export const IconLock = make(
     <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
   </>
 );
+export const IconExpand = make(<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />);

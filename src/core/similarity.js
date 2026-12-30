@@ -32,6 +32,18 @@ export function isNearDuplicate(a, b) {
 }
 
 /**
+ * Looser than isNearDuplicate: probably the same scene or moment, reframed (e.g. two shots of the
+ * same candle from different distances). Used only to PREFER other photos when topping up a pick,
+ * never to remove anything, so a false match costs nothing.
+ */
+export function isSameScene(a, b) {
+  if (!a || !b) return false;
+  const color = colorDistance(a.colors, b.colors);
+  if (color < 24) return true;
+  return color < 34 && hammingDistance(a.hash, b.hash) < 36;
+}
+
+/**
  * Walk `ranked` (best first) and keep up to `limit` items, skipping any that are a
  * near-duplicate of one already kept. Items without a signature are always kept.
  */

@@ -5,13 +5,14 @@
 // Cost: look-alikes and clearly blurry photos are culled on-device first (see cull.js), so the AI
 // only scores one sharp frame per moment.
 
-import { takeDistinct } from './similarity';
+import { takeDistinct, isSameScene } from './similarity';
 import { mapLimit } from './async';
 import { cullRoll } from './cull';
 
 const SCORE_BATCH = 30; // photos per /api/score request (~2–2.5 MB at 640px); fewer requests = less quota
 const SCORE_CONCURRENCY = 5; // a 230-photo roll is ~8 batches; Flash-Lite free tier allows 15 requests/min
-const MAX_POOL = 40; // candidates sent to /api/select (for picks of 25+, count + 15)
+const MAX_POOL = 40; // candidates sent to /api/select; big picks get ~1.6× their count…
+const MAX_POOL_BIG = 80; // …up to this (the server's per-request cap)
 const CAPTION_PHOTOS = 12; // captions only need the vibe: the top shots are plenty
 // Vercel rejects request bodies over 4.5 MB (before our server sees them). Detailed camera photos can
 // be 150 KB+ each even at 640px, so every request is packed by size, not just by photo count.
@@ -32,7 +33,40 @@ function fitRequest(items, uploadOf) {
 
 /** How many top-scored photos to show the selector: room to drop duplicates, capped for payload size. */
 export const poolSizeFor = (count, total) =>
-  Math.min(total, Math.max(count * 3, count + 5), Math.max(MAX_POOL, count + 15));
+  Math.min(total, Math.max(count * 3, count + 5), Math.max(MAX_POOL, Math.min(MAX_POOL_BIG, Math.ceil(count * 1.6))));
+
+/**
+ * The selection request (one AI call) + a top-up to exactly `count`. Shared by curate and reroll.
+ * Top-up: if the selector returned fewer, add the best remaining candidates, preferring ones that
+ * don't look like the same scene as anything already picked.
+ */
+async function pickFromPool({ api, photos, pool, count, mood, note, previous, signal }) {
+  const uploads = photos.map((p) => p.upload);
+  // One request carries every candidate: 640px copies when they fit, otherwise the 384px copies.
+  const fullFit = fitRequest(pool, (s) => uploads[s.index]);
+  const useLite = fullFit.length < pool.length && photos.every((p) => p.uploadLite);
+  const uploadFor = (i) => (useLite ? photos[i].uploadLite : uploads[i]);
+  const sent = useLite ? fitRequest(pool, (s) => uploadFor(s.index)) : fullFit;
+
+  const { selectedIndices } = await api.select(
+    { candidates: sent.map(({ index, score }) => ({ index, score, photo: uploadFor(index) })), count, mood, note, previous },
+    signal
+  );
+
+  const picked = [...new Set(selectedIndices ?? [])];
+  const rest = sent.filter(({ index }) => !picked.includes(index));
+  // First pass: only photos that don't look like the same scene as anything picked so far
+  // (including what this top-up adds). Second pass: anything left, in score order.
+  for (const { index } of rest) {
+    if (picked.length >= count) break;
+    if (!picked.some((p) => isSameScene(photos[index], photos[p]))) picked.push(index);
+  }
+  for (const { index } of rest) {
+    if (picked.length >= count) break;
+    if (!picked.includes(index)) picked.push(index);
+  }
+  return { selectedIndices: picked.slice(0, count), sentSize: sent.length };
+}
 
 /**
  * @param {object} args
@@ -78,13 +112,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   // 2 + 3 run in parallel. Selection picks a varied, duplicate-free set; captions only need the
   //    overall vibe, so they're written from the top distinct shots instead of waiting for it.
   const ranked = [...scores].sort((a, b) => b.score - a.score);
-  const distinct = takeDistinct(ranked, poolSizeFor(count, ranked.length), (s) => photos[s.index]);
-  // Selection sees every candidate in one request: use the 640px copies when they fit, otherwise
-  // (big picks) the 384px copies, so a 50-photo pick still chooses from its whole shortlist.
-  const fullFit = fitRequest(distinct, (s) => uploads[s.index]);
-  const useLite = fullFit.length < distinct.length && photos.every((p) => p.uploadLite);
-  const selectUpload = (i) => (useLite ? photos[i].uploadLite : uploads[i]);
-  const pool = useLite ? fitRequest(distinct, (s) => selectUpload(s.index)) : fullFit;
+  const pool = takeDistinct(ranked, poolSizeFor(count, ranked.length), (s) => photos[s.index]);
   const captionSet = fitRequest(pool.slice(0, Math.min(count, CAPTION_PHOTOS)), (s) => uploads[s.index]);
   const shortlist = pool.slice(0, 9).map((s) => s.index);
 
@@ -97,24 +125,28 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   const captionsTask = api
     .captions({ photos: captionSet.map((s) => uploads[s.index]), mood, note }, signal)
     .then(tick);
-  const selectTask = api
-    .select(
-      { candidates: pool.map(({ index, score }) => ({ index, score, photo: selectUpload(index) })), count, mood, note },
-      signal
-    )
-    .then(tick);
+  const selectTask = pickFromPool({ api, photos, pool, count, mood, note, signal }).then(tick);
 
-  let [{ selectedIndices }, { captions, songs, draft }] = await Promise.all([selectTask, captionsTask]);
-  // You asked for `count`: if the selector returned fewer, top up with the best remaining distinct
-  // candidates (already duplicate-free and blur-checked on the device), after its own picks.
-  const chosen = new Set(selectedIndices ?? []);
-  selectedIndices = [...chosen];
-  for (const { index } of pool) {
-    if (selectedIndices.length >= count) break;
-    if (!chosen.has(index)) selectedIndices.push(index);
-  }
+  const [{ selectedIndices }, { captions, songs, draft }] = await Promise.all([selectTask, captionsTask]);
 
-  return { selectedIndices, scores, captions, songs, draft: draft || '', culled: { similar, blurry } };
+  return {
+    selectedIndices,
+    scores,
+    captions,
+    songs,
+    draft: draft || '',
+    culled: { similar, blurry },
+    pool: pool.map(({ index, score }) => ({ index, score })), // kept for a cheap re-roll
+  };
+}
+
+/**
+ * Re-roll: a different mix from the same shortlist. One selection request; no re-scoring, and the
+ * captions are kept.
+ */
+export async function reroll({ api, photos, results, count, mood, note = '', signal }) {
+  const pool = results.pool?.length ? results.pool : results.scores.slice().sort((a, b) => b.score - a.score);
+  return pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, signal });
 }
 
 /** Just step 3 again — fresh captions/songs for an existing selection. */

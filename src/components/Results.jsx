@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import PhotoGrid from './PhotoGrid';
-import { IconCheck, IconCopy, IconDownload, IconExternal, IconMusic, IconRefresh, IconShare } from './Icons';
+import Sheet from './Sheet';
+import { IconCheck, IconClose, IconCopy, IconDownload, IconExpand, IconExternal, IconMusic, IconRefresh, IconShare } from './Icons';
 import { CAPTION_TONES } from '../core/config';
 import { copyText } from '../platform/clipboard';
 import { canSharePhotos, savePhotos, sharePhotos } from '../platform/share';
@@ -16,9 +17,17 @@ function useFlash() {
   return [flash, show];
 }
 
-function Carousel({ picks }) {
+// Instagram gives every slide the cover photo's shape, within 4:5 (portrait) to 1.91:1 (landscape).
+// The preview uses that frame but shows each photo whole inside it, so nothing looks cut off.
+const frameRatio = (cover) => {
+  const r = cover?.width && cover?.height ? cover.width / cover.height : 0.8;
+  return Math.min(1.91, Math.max(0.8, r));
+};
+
+function Carousel({ picks, stale }) {
   const track = useRef(null);
   const [active, setActive] = useState(0);
+  const [viewing, setViewing] = useState(null); // photo shown full size
   const onScroll = (e) => {
     const el = e.currentTarget;
     setActive(Math.round(el.scrollLeft / el.clientWidth));
@@ -29,11 +38,16 @@ function Carousel({ picks }) {
     setActive(i);
   };
   return (
-    <div className="carousel">
+    <div className={`carousel ${stale ? 'is-stale' : ''}`} style={{ '--frame': frameRatio(picks[0]) }}>
       <div className="carousel-track" ref={track} onScroll={onScroll} tabIndex={0} aria-label="Your carousel, in order">
         {picks.map((photo, i) => (
           <figure className="slide" key={photo.id} aria-label={`Photo ${i + 1} of ${picks.length}`}>
-            <img src={photo.uri} alt={photo.name} decoding="async" />
+            <button className="slide-open" onClick={() => setViewing(photo)} aria-label={`View photo ${i + 1} full size`}>
+              <img src={photo.uri} alt={photo.name} decoding="async" />
+              <span className="slide-expand" aria-hidden="true">
+                <IconExpand size={16} />
+              </span>
+            </button>
           </figure>
         ))}
       </div>
@@ -54,11 +68,25 @@ function Carousel({ picks }) {
           </li>
         ))}
       </ol>
+
+      <Sheet open={Boolean(viewing)} onClose={() => setViewing(null)} labelledBy="viewing-title" className="preview-sheet">
+        {viewing && (
+          <>
+            <h2 id="viewing-title" className="visually-hidden">
+              {viewing.name}
+            </h2>
+            <img className="preview-img" src={viewing.uri} alt={viewing.name} />
+            <button className="icon-btn sheet-close" onClick={() => setViewing(null)} aria-label="Close">
+              <IconClose />
+            </button>
+          </>
+        )}
+      </Sheet>
     </div>
   );
 }
 
-export default function Results({ results, photos, onNewCaptions, recaptioning, onAdjust, onNewPost }) {
+export default function Results({ results, photos, onNewCaptions, recaptioning, onReroll, rerolling, onAdjust, onNewPost }) {
   const { selectedIndices, songs, scores, draft, culled } = results;
   // When the user's own words were a caption, their polished draft leads as "Your caption".
   const captions = draft ? [{ tone: 'yours', text: draft }, ...results.captions] : results.captions;
@@ -116,12 +144,18 @@ export default function Results({ results, photos, onNewCaptions, recaptioning, 
         <h1 id="results-title" className="results-title">
           Your top {picks.length}
         </h1>
-        <p className="results-sub">
-          Picked from {photos.length} photos, in posting order.
-        </p>
+        <div className="results-subrow">
+          <p className="results-sub">Picked from {photos.length} photos, in posting order.</p>
+          {onReroll && (
+            <button className="btn-link" onClick={onReroll} disabled={rerolling}>
+              <IconRefresh size={16} className={rerolling ? 'spin' : ''} />
+              {rerolling ? 'Re-rolling…' : 'Re-roll picks'}
+            </button>
+          )}
+        </div>
       </header>
 
-      <Carousel picks={picks} />
+      <Carousel key={selectedIndices.join(',')} picks={picks} stale={rerolling} />
 
       <div className="actions">
         {shareable ? (

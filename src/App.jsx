@@ -58,6 +58,8 @@ export default function App() {
     analyze,
     cancel,
     newCaptions,
+    rerolling,
+    rerollPicks,
     startOver,
   } = curator;
   const trial = useTrial();
@@ -344,6 +346,8 @@ export default function App() {
             results={results}
             photos={photos}
             onNewCaptions={newCaptions}
+            onReroll={rerollPicks}
+            rerolling={rerolling}
             recaptioning={recaptioning}
             onAdjust={startOver}
             onNewPost={clearAll}

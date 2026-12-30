@@ -24,19 +24,24 @@ Sharpness is a hard requirement: if the main subject shows motion blur, camera s
 Return a JSON array with one {"index": <global_index>, "score": <1-10, decimals allowed>} per image.`;
 }
 
-export function diversityPrompt({ mood, note = '', poolSize, targetCount }) {
+export function diversityPrompt({ mood, note = '', poolSize, targetCount, previous = [] }) {
   return `You are an expert Instagram curator. From the ${poolSize} candidate photos above (labeled [Candidate 0 … ${poolSize - 1}]), select exactly ${targetCount} for an Instagram carousel post.
 
 ${moodLine(mood, (m) => `Post mood / theme: "${m}"`, 'No specific mood — prioritise quality and variety.')}
 ${noteLine(note)}${note ? 'Build the carousel around what the user wrote: choose and order photos that tell that story.\n' : ''}
 STRICT RULES — you must follow all of these:
 1. NEVER select two photos that look nearly identical or are clearly taken within seconds of each other (burst shots, slight pan/zoom, same scene same angle).
-2. If you see a group of near-duplicate shots (like multiple sunset photos from the same spot), pick ONLY the single best one from that group.
+2. The same subject or moment counts as a duplicate even when it's framed differently: two close-ups of the same candle, the same person in the same pose, the same dish from two distances. If you see such a group (like multiple sunset photos from the same spot), pick ONLY the single best one from it.
 3. Maximise visual variety across the final set: mix of subjects, angles, distances, and moments.
 4. REJECT any candidate whose main subject is blurry — motion blur, camera shake, missed focus — even if its score is high. Look closely: scores came from a low-resolution pass that can miss blur. A sharp subject against an intentionally blurred background is fine.
 5. Within those constraints, prefer higher-scored candidates.
 6. The FIRST photo is the cover that people see in their feed: make it the sharpest, most striking image of the set.
-7. Return EXACTLY ${targetCount} indices (the user chose this number). Only return fewer if fewer than ${targetCount} candidates are acceptable at all.
+7. Return EXACTLY ${targetCount} indices (the user chose this number). Only return fewer if fewer than ${targetCount} candidates are acceptable at all.${
+    previous.length
+      ? `
+8. RE-ROLL: the user saw a previous selection (original_index ${previous.join(', ')}) and wants a different take. Keep at most about a third of those (the strongest, and the cover only if it is clearly the best), and bring in candidates that weren't used, while still following every rule above.`
+      : ''
+  }
 
 Return a JSON array of the chosen original_index values, in the order they should appear in the carousel.`;
 }

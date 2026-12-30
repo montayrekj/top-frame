@@ -122,12 +122,12 @@ export async function scoreBatch({ photos, startIndex = 0, mood = '', note = '' 
  * @param {{ candidates: { index:number, score:number, photo:Photo }[], count:number, mood?:string }} input
  * @returns {Promise<number[]>} original indices in carousel order
  */
-export async function selectDiverse({ candidates, count, mood = '', note = '' }) {
+export async function selectDiverse({ candidates, count, mood = '', note = '', previous = [] }) {
   const parts = candidates.flatMap(({ index, score, photo }, pos) => [
     { text: `[Candidate ${pos} | original_index:${index} | score:${Number(score).toFixed(1)}]` },
     imagePart(photo),
   ]);
-  const chosen = await ask('select', parts, diversityPrompt({ mood, note, poolSize: candidates.length, targetCount: count }), chosenSchema, CLOSE_LOOK);
+  const chosen = await ask('select', parts, diversityPrompt({ mood, note, poolSize: candidates.length, targetCount: count, previous }), chosenSchema, CLOSE_LOOK);
 
   const valid = new Set(candidates.map((c) => c.index));
   return [...new Set(chosen)].filter((i) => Number.isInteger(i) && valid.has(i)).slice(0, count);

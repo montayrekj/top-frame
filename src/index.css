@@ -1065,10 +1065,45 @@ a {
   padding: 0 var(--gutter);
 }
 
+.slide-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: var(--r-lg);
+  cursor: zoom-in;
+}
+
+.slide-expand {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(17, 17, 19, 0.55);
+  pointer-events: none;
+}
+
+.results-subrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.carousel.is-stale {
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+
 .slide img {
   width: 100%;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
+  aspect-ratio: var(--frame, 0.8);
+  object-fit: contain; /* the whole photo, as saved: never cropped */
   border-radius: var(--r-lg);
   background: var(--surface-2);
 }

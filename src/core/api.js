@@ -31,8 +31,8 @@ export function createApiClient({ baseUrl = '' } = {}) {
     score: ({ photos, startIndex, mood, note }, signal) =>
       post('/api/score', { photos, startIndex, mood, note }, signal),
     /** @returns {Promise<{ selectedIndices: number[] }>} */
-    select: ({ candidates, count, mood, note }, signal) =>
-      post('/api/select', { candidates, count, mood, note }, signal),
+    select: ({ candidates, count, mood, note, previous }, signal) =>
+      post('/api/select', { candidates, count, mood, note, previous }, signal),
     /** @returns {Promise<{ captions: object[], songs: object[], draft: string }>} */
     captions: ({ photos, mood, note }, signal) => post('/api/captions', { photos, mood, note }, signal),
     /** Is this access key valid? @returns {Promise<{ valid: boolean }>} */
