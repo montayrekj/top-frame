@@ -21,29 +21,32 @@ For EACH image, assign a score from 1–10 based on:
 
 Sharpness is a hard requirement: if the main subject shows motion blur, camera shake, missed focus or smeared detail, score it 4 or lower, however good the moment or mood. Intentionally blurred backgrounds behind a sharp subject are fine.
 
-Return a JSON array with one {"index": <global_index>, "score": <1-10, decimals allowed>} per image.`;
+People must look good. Score 5 or lower when a main person has closed or half-closed eyes, is caught mid-word or mid-chew with an unflattering open mouth, is asleep or slumped, pulls an awkward expression, or looks away in a posed shot; also when clutter dominates the frame (dirty plates, a messy table, trash) or a main person's head is cut off. Genuine laughter and candid joy are great, not flaws.
+
+Return a JSON array with one {"index": <global_index>, "score": <1-10, decimals allowed>, "people": <how many people are clearly visible, 0 if none>} per image.`;
 }
 
 export function diversityPrompt({ mood, note = '', poolSize, targetCount, previous = [] }) {
-  return `You are an expert Instagram curator. From the ${poolSize} candidate photos above (labeled [Candidate 0 … ${poolSize - 1}]), select exactly ${targetCount} for an Instagram carousel post.
+  return `You are an expert Instagram curator. From the ${poolSize} candidate photos above (each labeled with its original_index; "shot" is the camera's frame number and "time" the capture time when known — close numbers mean taken moments apart), build a carousel of exactly ${targetCount}.
 
 ${moodLine(mood, (m) => `Post mood / theme: "${m}"`, 'No specific mood — prioritise quality and variety.')}
 ${noteLine(note)}${note ? 'Build the carousel around what the user wrote: choose and order photos that tell that story.\n' : ''}
-STRICT RULES — you must follow all of these:
-1. NEVER select two photos that look nearly identical or are clearly taken within seconds of each other (burst shots, slight pan/zoom, same scene same angle).
-2. The same subject or moment counts as a duplicate even when it's framed differently: two close-ups of the same candle, the same person in the same pose, the same dish from two distances. If you see such a group (like multiple sunset photos from the same spot), pick ONLY the single best one from it.
-3. Maximise visual variety across the final set: mix of subjects, angles, distances, and moments.
-4. REJECT any candidate whose main subject is blurry — motion blur, camera shake, missed focus — even if its score is high. Look closely: scores came from a low-resolution pass that can miss blur. A sharp subject against an intentionally blurred background is fine.
-5. Within those constraints, prefer higher-scored candidates.
-6. The FIRST photo is the cover that people see in their feed: make it the sharpest, most striking image of the set.
-7. Return EXACTLY ${targetCount} indices (the user chose this number). Only return fewer if fewer than ${targetCount} candidates are acceptable at all.${
+STEP 1 — MOMENTS. Put EVERY candidate into a moment group. One moment = the same people or subject at the same place doing the same thing, even if the framing, zoom, angle or pose changed a little: the same group posing at the same bar or table, the same couple re-shot on the same sofa, two shots of the same handshake, the same ceremony moment from a similar spot, two close-ups of the same candle. Different subjects, places or activities are different moments. A photo with no repeat is a moment of its own.
+
+STEP 2 — PICKS. Choose ${targetCount} photos:
+1. At most ONE photo per moment. Only if there are fewer moments than ${targetCount} may a moment give a second photo, and then only a clearly different one (different people or a different action).
+2. Take the best photo of each moment: sharp main subject (an intentionally blurred background is fine), people looking their best (no closed eyes, awkward mid-word mouths, someone asleep), no cluttered table taking over the frame.
+3. Maximise variety across the set: people, places, details, wide and close shots, posed and candid.
+4. Within those rules, prefer higher-scored candidates.
+5. The FIRST photo is the cover people see in their feed: make it the most striking, sharpest image.
+6. Order the rest so the carousel tells the story of the event.
+7. Return EXACTLY ${targetCount} picks unless fewer are acceptable at all.${
     previous.length
-      ? `
-8. RE-ROLL: the user saw a previous selection (original_index ${previous.join(', ')}) and wants a different take. Keep at most about a third of those (the strongest, and the cover only if it is clearly the best), and bring in candidates that weren't used, while still following every rule above.`
+      ? `\n8. RE-ROLL: the user saw a previous selection (original_index ${previous.join(', ')}) and wants a different take. Keep at most about a third of those (the strongest), and bring in candidates that weren't used, still following every rule above.`
       : ''
   }
 
-Return a JSON array of the chosen original_index values, in the order they should appear in the carousel.`;
+Return JSON: {"moments": [[original_index, …], …], "picks": [original_index, … in carousel order]}.`;
 }
 
 export function captionSongPrompt({ mood, note = '', selectedCount }) {
@@ -66,4 +69,23 @@ Then decide: is it a caption (or the start of one) rather than a description of 
 - If no, set "draft" to an empty string.`
     : 'Set "draft" to an empty string.'
 }`;
+}
+
+/** Final check of the photos about to be shown, at higher detail than any earlier pass. */
+export function reviewPrompt() {
+  return `You are the last quality check before these photos are posted to Instagram. They were already chosen as the best of a larger set; now look CLOSELY at each one, especially every visible face.
+
+For each photo, list any CLEAR problems from this list (use these exact codes):
+- eyes_closed: a main person's eyes are closed or half-closed mid-blink (not a deliberate expression like laughing with eyes scrunched)
+- awkward_mouth: a main person is caught mid-word or mid-chew with an unflattering open mouth (genuine laughing or singing is fine)
+- asleep: someone prominent is sleeping or slumped
+- awkward_expression: a main person grimaces, sneezes, or is caught in an unflattering face
+- looking_away: in a posed group shot, a main person is looking away or distracted
+- messy_scene: clutter dominates the frame (dirty plates, trash, a messy table) or the background is unflattering
+- cut_off: in a photo where people are the main subject (a portrait or group shot), a main person's head or face is cut by the frame edge. Not for detail, food, pet or action shots where the person is incidental
+- blurry: the main subject is blurry or out of focus (a blurred background behind a sharp subject is fine)
+
+Only flag problems a friend would notice and not want posted. People in the far background count only if they are prominent. If a photo is fine, return an empty list for it.
+
+Return a JSON array with one {"index": <original_index>, "issues": [codes]} per photo.`;
 }

@@ -6,6 +6,7 @@ const STOPS = [
   { id: 'score', label: 'Score' },
   { id: 'select', label: 'Pick' },
   { id: 'write', label: 'Write' },
+  { id: 'review', label: 'Check' },
 ];
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -102,10 +103,17 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
   const shortlist = progress?.shortlist ?? [];
 
   // "Pick" and "Write" run in parallel; Write lights up once one of them has finished.
-  const reached = { score: true, select: stage === 'select', write: stage === 'select' && progress?.done >= 1 };
+  const reviewing = stage === 'review';
+  const reached = {
+    score: true,
+    select: stage === 'select' || reviewing,
+    write: (stage === 'select' && progress?.done >= 1) || reviewing,
+    review: reviewing,
+  };
 
-  const detail =
-    stage === 'score'
+  const detail = reviewing
+    ? `Double-checking your picks up close${progress?.total ? ` · ${Math.min(progress.done, progress.total)} of ${progress.total}` : ''}`
+    : stage === 'score'
       ? progress?.done
         ? `Scored ${progress.done} of ${progress.total} photos`
         : `Looking at ${progress?.total ?? photos.length} photos`
@@ -122,7 +130,7 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
       </h2>
 
       <div className="edit-bay">
-        {stage === 'select' && shortlist.length > 0 ? (
+        {(stage === 'select' || reviewing) && shortlist.length > 0 ? (
           <Shortlist photos={photos} indices={shortlist} active={open} />
         ) : (
           <Viewfinder photos={photos} progress={progress} active={open} />

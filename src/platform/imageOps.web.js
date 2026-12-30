@@ -17,6 +17,9 @@ export const THUMB_QUALITY = 0.72;
 // Smaller AI copy, used only when a large pick (20+) sends many candidates in one selection request.
 export const LITE_MAX_DIM = 384;
 export const LITE_QUALITY = 0.72;
+// Larger copy for the final review only (faces in group shots need the pixels).
+export const DETAIL_MAX_DIM = 960;
+export const DETAIL_QUALITY = 0.78;
 
 export function makeCanvas(width, height) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
@@ -187,5 +190,15 @@ export async function analyse(source, width, height) {
     };
   } finally {
     releaseCanvas(upload);
+  }
+}
+
+/** A larger JPEG for the final review, made from the original only when it's needed. */
+export async function detailJpeg(source, width, height) {
+  const canvas = drawScaled(source, width, height, DETAIL_MAX_DIM);
+  try {
+    return await toJpegBlob(canvas, DETAIL_QUALITY);
+  } finally {
+    releaseCanvas(canvas);
   }
 }

@@ -5,15 +5,20 @@
 // Cost: look-alikes and clearly blurry photos are culled on-device first (see cull.js), so the AI
 // only scores one sharp frame per moment.
 
-import { takeDistinct, isSameScene } from './similarity';
+import { takeDistinct, isSameScene, colorDistance } from './similarity';
 import { mapLimit } from './async';
 import { cullRoll } from './cull';
 
 const SCORE_BATCH = 30; // photos per /api/score request (~2–2.5 MB at 640px); fewer requests = less quota
 const SCORE_CONCURRENCY = 5; // a 230-photo roll is ~8 batches; Flash-Lite free tier allows 15 requests/min
-const MAX_POOL = 40; // candidates sent to /api/select; big picks get ~1.6× their count…
-const MAX_POOL_BIG = 80; // …up to this (the server's per-request cap)
+const MAX_POOL = 40; // candidates sent to /api/select; big picks get ~2× their count (more moments)…
+const MAX_POOL_BIG = 100; // …up to this (384px copies keep it under the upload limit)
 const CAPTION_PHOTOS = 12; // captions only need the vibe: the top shots are plenty
+// Final review: group shots (3+ people) get the high-detail look; photos without people are skipped.
+const REVIEW_GROUP = 3;
+const REVIEW_BATCH = 8; // photos per /api/review request (also packed by size): small = fast in parallel
+const REVIEW_CONCURRENCY = 6;
+const PREP_CONCURRENCY = 2; // large copies decode the originals: keep memory low on phones
 // Vercel rejects request bodies over 4.5 MB (before our server sees them). Detailed camera photos can
 // be 150 KB+ each even at 640px, so every request is packed by size, not just by photo count.
 const MAX_REQUEST_CHARS = 3_600_000;
@@ -33,7 +38,7 @@ function fitRequest(items, uploadOf) {
 
 /** How many top-scored photos to show the selector: room to drop duplicates, capped for payload size. */
 export const poolSizeFor = (count, total) =>
-  Math.min(total, Math.max(count * 3, count + 5), Math.max(MAX_POOL, Math.min(MAX_POOL_BIG, Math.ceil(count * 1.6))));
+  Math.min(total, Math.max(count * 3, count + 5), Math.max(MAX_POOL, Math.min(MAX_POOL_BIG, count * 2)));
 
 /**
  * The selection request (one AI call) + a top-up to exactly `count`. Shared by curate and reroll.
@@ -48,24 +53,201 @@ async function pickFromPool({ api, photos, pool, count, mood, note, previous, si
   const uploadFor = (i) => (useLite ? photos[i].uploadLite : uploads[i]);
   const sent = useLite ? fitRequest(pool, (s) => uploadFor(s.index)) : fullFit;
 
-  const { selectedIndices } = await api.select(
-    { candidates: sent.map(({ index, score }) => ({ index, score, photo: uploadFor(index) })), count, mood, note, previous },
+  const { selectedIndices, moments = [] } = await api.select(
+    {
+      candidates: sent.map(({ index, score }) => ({
+        index,
+        score,
+        photo: uploadFor(index),
+        shot: photos[index].shot ?? undefined,
+        takenAt: photos[index].takenAt ?? undefined,
+      })),
+      count,
+      mood,
+      note,
+      previous,
+    },
     signal
   );
+  const momentOf = mergeBackToBack(photos, sent, momentMap(moments));
+  const momentCount = new Set(sent.map(({ index }) => momentKey(momentOf, index))).size;
+  return { selectedIndices: enforceMoments({ photos, sent, picks: selectedIndices ?? [], count, momentOf }), momentOf, momentCount };
+}
 
-  const picked = [...new Set(selectedIndices ?? [])];
-  const rest = sent.filter(({ index }) => !picked.includes(index));
-  // First pass: only photos that don't look like the same scene as anything picked so far
-  // (including what this top-up adds). Second pass: anything left, in score order.
-  for (const { index } of rest) {
-    if (picked.length >= count) break;
-    if (!picked.some((p) => isSameScene(photos[index], photos[p]))) picked.push(index);
+/** index → moment id, from the selector's groups (a photo in no group is its own moment). */
+function momentMap(moments) {
+  const map = {};
+  moments.forEach((group, m) => group.forEach((i) => (map[i] = m)));
+  return map;
+}
+const momentKey = (momentOf, i) => (i in momentOf ? `m${momentOf[i]}` : `p${i}`);
+
+/**
+ * Safety net for the selector's grouping: back-to-back frames (≤ 2 apart, or ≤ 20 s apart when the
+ * capture time is known) that also look alike are one moment, even if the AI split them.
+ * Measured on a real 213-photo event roll: such pairs were repeats; a different shot one frame
+ * apart differed clearly in colour.
+ */
+const BACK_TO_BACK_FRAMES = 2;
+const BACK_TO_BACK_MS = 20_000;
+const BACK_TO_BACK_COLOR = 48;
+function mergeBackToBack(photos, sent, momentOf) {
+  const map = { ...momentOf };
+  let next = Math.max(-1, ...Object.values(map)) + 1;
+  const ids = sent.map((s) => s.index);
+  for (const i of ids) if (!(i in map)) map[i] = next++;
+  const close = (a, b) => {
+    const A = photos[a], B = photos[b];
+    const byTime = Number.isFinite(A.takenAt) && Number.isFinite(B.takenAt) && Math.abs(A.takenAt - B.takenAt) <= BACK_TO_BACK_MS;
+    const byFrame = Number.isInteger(A.shot) && Number.isInteger(B.shot) && Math.abs(A.shot - B.shot) <= BACK_TO_BACK_FRAMES;
+    return (byTime || byFrame) && colorDistance(A.colors, B.colors) < BACK_TO_BACK_COLOR;
+  };
+  for (let x = 0; x < ids.length; x++) {
+    for (let y = x + 1; y < ids.length; y++) {
+      const a = ids[x], b = ids[y];
+      if (map[a] !== map[b] && close(a, b)) {
+        const from = map[b], to = map[a];
+        for (const k of Object.keys(map)) if (map[k] === from) map[k] = to;
+      }
+    }
   }
-  for (const { index } of rest) {
-    if (picked.length >= count) break;
-    if (!picked.includes(index)) picked.push(index);
+  return map;
+}
+
+/**
+ * Hold the set to a fair share per moment: at most ⌈count ÷ moments⌉ (1 when there are enough
+ * moments). Extra shots of a moment are dropped and the set is topped up to `count` from moments
+ * not yet used, best score first; only then is the share relaxed.
+ */
+function enforceMoments({ photos, sent, picks, count, momentOf }) {
+  const moments = new Set(sent.map(({ index }) => momentKey(momentOf, index)));
+  let share = Math.max(1, Math.ceil(count / Math.max(1, moments.size)));
+  const used = new Map();
+  const out = [];
+  const take = (i) => {
+    const k = momentKey(momentOf, i);
+    if (out.includes(i) || (used.get(k) ?? 0) >= share) return false;
+    used.set(k, (used.get(k) ?? 0) + 1);
+    out.push(i);
+    return true;
+  };
+  // How different `i` looks from what's already picked in its own moment (bigger = a new angle).
+  const novelty = (i) => {
+    const mates = out.filter((p) => momentKey(momentOf, p) === momentKey(momentOf, i));
+    return mates.length ? Math.min(...mates.map((p) => colorDistance(photos[i].colors, photos[p].colors))) : Infinity;
+  };
+  // The selector's picks, within the share.
+  for (const i of new Set(picks)) if (out.length < count) take(i);
+  // Top up: unused moments first (best score), then second shots that look most different.
+  for (const { index } of sent) {
+    if (out.length >= count) break;
+    if (!used.has(momentKey(momentOf, index)) && !out.some((p) => isSameScene(photos[index], photos[p]))) take(index);
   }
-  return { selectedIndices: picked.slice(0, count), sentSize: sent.length };
+  while (out.length < count) {
+    const rest = sent.map((s) => s.index).filter((i) => !out.includes(i));
+    if (!rest.length) break;
+    const ranked = rest.sort((a, b) => novelty(b) - novelty(a));
+    const before = out.length;
+    for (const i of ranked) if (out.length < count) take(i);
+    if (out.length === before) {
+      if (share >= count) break;
+      share++;
+    }
+  }
+  return out;
+}
+
+/**
+ * Close-look review of `indices` (only those not already in `verdicts`). Photos with no people skip
+ * the AI (nothing to blink); a photo whose large copy can't be made is treated as fine.
+ * Mutates and returns `verdicts`: index → issues[] ([] = fine).
+ */
+async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdicts, signal, onReviewed }) {
+  const todo = indices.filter((i) => !(i in verdicts));
+  for (const i of todo) if (peopleOf(i) === 0) verdicts[i] = [];
+  const need = todo.filter((i) => !(i in verdicts));
+  if (!need.length) return verdicts;
+
+  const prepared = await mapLimit(need, PREP_CONCURRENCY, async (i) => {
+    try {
+      return { index: i, photo: await detailOf(photos[i]) };
+    } catch {
+      verdicts[i] = [];
+      return null;
+    }
+  });
+  const items = prepared.filter(Boolean);
+  const groups = { high: items.filter((it) => (peopleOf(it.index) ?? REVIEW_GROUP) >= REVIEW_GROUP), medium: [] };
+  groups.medium = items.filter((it) => !groups.high.includes(it));
+  const requests = [];
+  for (const [detail, list] of Object.entries(groups)) {
+    for (let start = 0; start < list.length; ) {
+      const chunk = fitRequest(list.slice(start, start + REVIEW_BATCH), (it) => it.photo);
+      requests.push({ detail, chunk });
+      start += chunk.length;
+    }
+  }
+  await mapLimit(requests, REVIEW_CONCURRENCY, async ({ detail, chunk }) => {
+    try {
+      const { reviews } = await api.review({ items: chunk, detail }, signal);
+      for (const { index, issues } of reviews) verdicts[index] = issues ?? [];
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      for (const it of chunk) verdicts[it.index] ??= []; // review is a bonus: never fail the curation
+    }
+    onReviewed?.(chunk.length);
+  });
+  return verdicts;
+}
+
+/**
+ * Review the picks; replace flagged ones in place with clean candidates from the pool (one round).
+ * A flagged pick stays only when no clean replacement exists.
+ */
+async function reviewAndReplace({ api, photos, pool, picks, momentOf = {}, verdicts = {}, detailOf, signal, onProgress }) {
+  const peopleOf = (i) => pool.find((p) => p.index === i)?.people ?? null;
+  let reviewed = 0;
+  const total = picks.length;
+  const report = (n) => onProgress?.({ stage: 'review', done: (reviewed += n), total: Math.max(total, reviewed), shortlist: picks.slice(0, 9) });
+  onProgress?.({ stage: 'review', done: 0, total, shortlist: picks.slice(0, 9) });
+
+  await reviewIndices({ api, photos, indices: picks, peopleOf, detailOf, verdicts, signal, onReviewed: report });
+  const flagged = picks.filter((i) => verdicts[i]?.length);
+  if (!flagged.length) return { selectedIndices: picks, verdicts, replaced: [] };
+
+  // Candidates: best remaining shortlist photos that don't repeat a scene already kept.
+  const kept = picks.filter((i) => !flagged.includes(i));
+  const keptMoments = new Set(kept.map((k) => momentKey(momentOf, k)));
+  const candidates = pool
+    .filter(({ index }) => !picks.includes(index) && !(verdicts[index]?.length))
+    .filter(({ index }) => !kept.some((k) => isSameScene(photos[index], photos[k])))
+    // prefer a different moment; a flagged pick's own moment-mates are fine stand-ins for it
+    .sort((a, b) => Number(keptMoments.has(momentKey(momentOf, a.index))) - Number(keptMoments.has(momentKey(momentOf, b.index))))
+    .slice(0, flagged.length * 2)
+    .map((p) => p.index);
+  await reviewIndices({ api, photos, indices: candidates, peopleOf, detailOf, verdicts, signal, onReviewed: report });
+
+  const clean = candidates.filter((i) => !verdicts[i]?.length);
+  const next = [...picks];
+  const replaced = [];
+  for (const bad of flagged) {
+    const slot = next.indexOf(bad);
+    const others = next.filter((k) => k !== bad);
+    const fits = (c) => !next.includes(c) && !others.some((k) => isSameScene(photos[c], photos[k]));
+    // a stand-in from a moment not in the set, or from the flagged photo's own moment (same share)
+    // Then, rather than keep a closed-eye or awkward shot: a clean second angle of the moment with
+    // the fewest picks, most different-looking first.
+    const picksIn = (c) => others.filter((k) => momentKey(momentOf, k) === momentKey(momentOf, c)).length;
+    const angle = (c) => Math.min(Infinity, ...others.filter((k) => momentKey(momentOf, k) === momentKey(momentOf, c)).map((k) => colorDistance(photos[c].colors, photos[k].colors)));
+    const sub =
+      clean.find((c) => fits(c) && !others.some((k) => momentKey(momentOf, k) === momentKey(momentOf, c))) ??
+      clean.find((c) => fits(c) && momentKey(momentOf, c) === momentKey(momentOf, bad)) ??
+      clean.filter(fits).sort((a, b) => picksIn(a) - picksIn(b) || angle(b) - angle(a))[0];
+    if (sub === undefined) continue;
+    next[slot] = sub;
+    replaced.push({ from: bad, to: sub, issues: verdicts[bad] });
+  }
+  return { selectedIndices: next, verdicts, replaced };
 }
 
 /**
@@ -82,7 +264,7 @@ async function pickFromPool({ api, photos, pool, count, mood, note, previous, si
  * @returns {Promise<{ selectedIndices: number[], scores: {index:number, score:number}[], captions: object[],
  *   songs: object[], draft: string, culled: { similar: number[], blurry: number[] } }>}
  */
-export async function curate({ api, photos, mood, note = '', count, includeBlurry = false, prefer = [], onProgress = () => {}, signal }) {
+export async function curate({ api, photos, mood, note = '', count, includeBlurry = false, prefer = [], detailOf, onProgress = () => {}, signal }) {
   const uploads = photos.map((p) => p.upload);
 
   // 0. Free, on-device: one sharp frame per look-alike group; clearly blurry ones set aside.
@@ -91,8 +273,10 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   // 1. Score what's left, a few batches at a time. The server labels photos by position in the
   //    batch list, so we map those positions back to roll indices.
   const batches = [];
+  // Even batches (121 photos → 5 × ~25, not 4 × 30 + 1), still capped by size.
+  const perBatch = Math.ceil(send.length / Math.max(1, Math.ceil(send.length / SCORE_BATCH)));
   for (let start = 0; start < send.length; ) {
-    const indices = fitRequest(send.slice(start, start + SCORE_BATCH), (i) => uploads[i]);
+    const indices = fitRequest(send.slice(start, start + perBatch), (i) => uploads[i]);
     batches.push({ start, indices });
     start += indices.length;
   }
@@ -105,7 +289,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     );
     scored += indices.length;
     onProgress({ stage: 'score', done: scored, total: send.length });
-    return scores.map((s) => ({ index: send[s.index], score: s.score }));
+    return scores.map((s) => ({ index: send[s.index], score: s.score, people: s.people ?? null }));
   });
   const scores = batchResults.flat().sort((a, b) => a.index - b.index);
 
@@ -127,16 +311,36 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     .then(tick);
   const selectTask = pickFromPool({ api, photos, pool, count, mood, note, signal }).then(tick);
 
-  const [{ selectedIndices }, { captions, songs, draft }] = await Promise.all([selectTask, captionsTask]);
+  // Start the large copies for the likely picks while the selector thinks (device work, no tokens).
+  if (detailOf) {
+    pool
+      .filter((p) => p.people !== 0)
+      .slice(0, count + 4)
+      .forEach((p) => detailOf(photos[p.index]).catch(() => {}));
+  }
+
+  const [{ selectedIndices: chosen, momentOf, momentCount }, { captions, songs, draft }] = await Promise.all([selectTask, captionsTask]);
+
+  // 4. Final review of just the photos about to be shown, at higher detail; flagged ones swapped.
+  let selectedIndices = chosen;
+  let review = { verdicts: {}, replaced: [] };
+  if (detailOf && api.review) {
+    const r = await reviewAndReplace({ api, photos, pool, picks: chosen, momentOf, detailOf, signal, onProgress });
+    selectedIndices = r.selectedIndices;
+    review = { verdicts: r.verdicts, replaced: r.replaced };
+  }
 
   return {
+    review,
+    momentOf, // the selector's moment groups: re-rolls and swaps keep to one per moment
+    momentCount, // distinct moments the selector saw (fewer than the count → some appear twice)
     selectedIndices,
     scores,
     captions,
     songs,
     draft: draft || '',
     culled: { similar, blurry },
-    pool: pool.map(({ index, score }) => ({ index, score })), // kept for a cheap re-roll
+    pool: pool.map(({ index, score, people }) => ({ index, score, people })), // kept for re-roll and swaps
   };
 }
 
@@ -144,9 +348,37 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
  * Re-roll: a different mix from the same shortlist. One selection request; no re-scoring, and the
  * captions are kept.
  */
-export async function reroll({ api, photos, results, count, mood, note = '', signal }) {
+export async function reroll({ api, photos, results, count, mood, note = '', detailOf, signal }) {
   const pool = results.pool?.length ? results.pool : results.scores.slice().sort((a, b) => b.score - a.score);
-  return pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, signal });
+  const { selectedIndices, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, signal });
+  if (!detailOf || !api.review) return { selectedIndices, momentOf, momentCount, review: results.review };
+  // Earlier verdicts are reused, so only photos new to this mix are reviewed.
+  const verdicts = { ...(results.review?.verdicts ?? {}) };
+  const r = await reviewAndReplace({ api, photos, pool, picks: selectedIndices, momentOf, verdicts, detailOf, signal });
+  return { selectedIndices: r.selectedIndices, momentOf, momentCount, review: { verdicts: r.verdicts, replaced: r.replaced } };
+}
+
+/**
+ * Quick swap (free, no AI): replace one pick with the best remaining shortlist photo that hasn't
+ * been flagged and doesn't repeat a scene already in the set.
+ * @returns {number[] | null} the new selection, or null when there's nothing left to swap in
+ */
+export function swapPick({ photos, results, index }) {
+  const picks = results.selectedIndices;
+  const verdicts = results.review?.verdicts ?? {};
+  const others = picks.filter((i) => i !== index);
+  const momentOf = results.momentOf ?? {};
+  const pool = results.pool?.length ? results.pool : [...results.scores].sort((a, b) => b.score - a.score);
+  const fresh = pool.filter(({ index: c }) => !picks.includes(c) && !(verdicts[c]?.length));
+  const newMoment = (c) => !others.some((k) => momentKey(momentOf, k) === momentKey(momentOf, c));
+  const noLookalike = (c) => !others.some((k) => isSameScene(photos[c], photos[k]));
+  const pick =
+    fresh.find(({ index: c }) => verdicts[c] && newMoment(c) && noLookalike(c)) ??
+    fresh.find(({ index: c }) => newMoment(c) && noLookalike(c)) ??
+    fresh.find(({ index: c }) => noLookalike(c)) ??
+    fresh[0];
+  if (!pick) return null;
+  return picks.map((i) => (i === index ? pick.index : i));
 }
 
 /** Just step 3 again — fresh captions/songs for an existing selection. */

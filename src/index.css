@@ -942,6 +942,20 @@ a {
   flex: 1 1 220px;
 }
 
+.preview-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-quiet-dark {
+  color: #f5f5f7;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.btn-quiet-dark:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 .preview-chosen {
   display: inline-flex;
   align-items: center;

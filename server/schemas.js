@@ -9,8 +9,32 @@ export const scoresSchema = {
     properties: {
       index: { type: 'integer', description: 'Global image index from the [Image N] label' },
       score: { type: 'number', minimum: 1, maximum: 10 },
+      people: { type: 'integer', description: 'How many people are clearly visible (0 if none)' },
     },
-    required: ['index', 'score'],
+    required: ['index', 'score', 'people'],
+  },
+};
+
+export const REVIEW_ISSUES = [
+  'eyes_closed',
+  'awkward_mouth',
+  'asleep',
+  'awkward_expression',
+  'looking_away',
+  'messy_scene',
+  'cut_off',
+  'blurry',
+];
+
+export const reviewSchema = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      index: { type: 'integer', description: 'original_index from the [Photo … ] label' },
+      issues: { type: 'array', items: { type: 'string', enum: REVIEW_ISSUES } },
+    },
+    required: ['index', 'issues'],
   },
 };
 
@@ -18,6 +42,20 @@ export const chosenSchema = {
   type: 'array',
   description: 'original_index values in carousel order',
   items: { type: 'integer' },
+};
+
+// Selection: group first (forces the model to compare candidates), then pick.
+export const selectionSchema = {
+  type: 'object',
+  properties: {
+    moments: {
+      type: 'array',
+      description: 'Every candidate, grouped into moments: each group is a list of original_index values',
+      items: { type: 'array', items: { type: 'integer' } },
+    },
+    picks: { type: 'array', description: 'Chosen original_index values in carousel order', items: { type: 'integer' } },
+  },
+  required: ['moments', 'picks'],
 };
 
 export const captionSongSchema = {

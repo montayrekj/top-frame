@@ -90,12 +90,21 @@ Vite resolves `src/platform/foo` to `foo.web.js`; React Native's Metro bundler r
 
 ### API
 
-The client runs the pipeline (`src/core/curate.js`) as three small, stateless requests, so no request hits serverless size or time limits and the UI can show real progress. A photo is `{ name?, mimeType, data(base64) }`.
+The client runs the pipeline (`src/core/curate.js`) as small, stateless requests, so no request hits serverless size or time limits and the UI can show real progress. A photo is `{ name?, mimeType, data(base64) }`.
+
+1. **On the device (free):** look-alikes collapse to their sharpest frame; clearly blurry photos are set aside.
+2. **Score** (`/api/score`, parallel batches of ~30, 640px, low resolution): a 1–10 score per photo, including how people look (eyes, mouths, clutter), plus a people count.
+3. **Select** (`/api/select`, one request, 2× the count up to 100 candidates; 384px when needed): the AI groups the shortlist into *moments*, then picks at most one per moment. The device enforces that (and merges back-to-back frames that look alike), topping up to the exact count from unused moments, then from the most different-looking second angles.
+4. **Captions** (`/api/captions`, in parallel with select): from the top 12 shots.
+5. **Review** (`/api/review`, only the photos about to be shown, 960px copies made from the originals on demand): group shots at high resolution, other photos with people at medium, no-people photos skipped. Flagged picks (closed eyes, mid-word mouths, asleep, clutter, cut-off heads, blur) are replaced in place with clean candidates. One round, verdicts reused by re-rolls.
+
+Re-roll re-runs only steps 3 and 5 (new photos only). Swap and Remove on a result are free (no AI).
 
 | Endpoint | Body | Response |
 |---|---|---|
-| `POST /api/score` | `{ mood, startIndex, photos[] }` (≤ 40) | `{ scores: [{ index, score }] }` |
-| `POST /api/select` | `{ mood, count, candidates: [{ index, score, photo }] }` | `{ selectedIndices }` |
+| `POST /api/score` | `{ mood, note, startIndex, photos[] }` | `{ scores: [{ index, score, people }] }` |
+| `POST /api/select` | `{ mood, note, count, previous?, candidates: [{ index, score, photo, shot?, takenAt? }] }` (≤ 120) | `{ selectedIndices, moments: number[][] }` |
+| `POST /api/review` | `{ detail: 'high'\|'medium', items: [{ index, photo }] }` | `{ reviews: [{ index, issues[] }] }` |
 | `POST /api/captions` | `{ mood, photos[] }` | `{ captions: [{ tone, text }], songs: [{ title, artist, reason }] }` |
 
 Errors come back as `{ error }` with a user-readable message.
@@ -106,7 +115,7 @@ Errors come back as `{ error }` with a user-readable message.
 - Photo reading/analysis runs in Web Workers (OffscreenCanvas) with a main-thread fallback
 - Before any AI call, near-duplicates collapse to their sharpest frame and clearly blurry photos are set aside on the device (`src/core/cull.js`), so the AI only scores one frame per moment
 - The AI sees a 640px copy of each photo (Gemini runs at low media resolution, so that's all it reads); originals stay on the device for display and sharing
-- Scoring runs in batches of 20, three at a time
+- Capture time (EXIF) and the camera frame number from the file name are read on the device and sent only as `shot`/`time` hints for grouping moments
 - Theme follows the system setting; the toggle overrides it and is remembered
 - Regenerate the app icons from `public/favicon.svg` with `npm run icons`
 - Product and design context for future design work: `PRODUCT.md`, `DESIGN.md`, `.impeccable/surfaces/`

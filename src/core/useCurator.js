@@ -2,10 +2,10 @@
 // only the `platform/*` adapters it imports need native implementations.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiClient } from './api';
-import { curate, recaption, reroll } from './curate';
+import { curate, recaption, reroll, swapPick } from './curate';
 import { mapLimit, withTimeout } from './async';
 import { MAX_SELECT } from './config';
-import { preparePhoto, releasePhoto, prepareConcurrency } from '../platform/photos';
+import { preparePhoto, releasePhoto, prepareConcurrency, prepareDetail } from '../platform/photos';
 import { API_BASE_URL } from '../platform/env';
 
 /**
@@ -19,7 +19,7 @@ const PREPARE_CONCURRENCY = prepareConcurrency ?? 4;
 const PREPARE_TIMEOUT_MS = 30_000;
 
 // Rough share of total wall time each stage takes, for a smooth overall progress bar.
-const STAGE_SPAN = { score: [0.03, 0.62], select: [0.62, 0.98] };
+const STAGE_SPAN = { score: [0.03, 0.55], select: [0.55, 0.8], review: [0.8, 0.99] };
 
 function toProgress(p) {
   const [from, to] = STAGE_SPAN[p.stage];
@@ -161,6 +161,7 @@ export function useCurator() {
         note: note.trim(),
         includeBlurry,
         prefer: photos.flatMap((p, i) => (preferredIds.has(p.id) ? [i] : [])),
+        detailOf: prepareDetail,
         count: targetCount,
         signal: controller.signal,
         onProgress: (p) => !ended && !controller.signal.aborted && setProgress(toProgress(p)),
@@ -200,21 +201,41 @@ export function useCurator() {
     setRerolling(true);
     setError('');
     try {
-      const { selectedIndices } = await reroll({
+      const { selectedIndices, review, momentOf, momentCount } = await reroll({
         api,
         photos,
         results,
         count: results.selectedIndices.length,
         mood,
         note: note.trim(),
+        detailOf: prepareDetail,
       });
-      setResults((prev) => (prev ? { ...prev, selectedIndices } : prev));
+      setResults((prev) => (prev ? { ...prev, selectedIndices, review, momentOf, momentCount } : prev));
     } catch (err) {
       setError(err.message);
     } finally {
       setRerolling(false);
     }
   }, [api, photos, results, rerolling, mood, note]);
+
+  /** Quick swap / remove on the results (free: no AI). */
+  const swapResultPick = useCallback(
+    (index) => {
+      if (!results) return false;
+      const next = swapPick({ photos, results, index });
+      if (!next) return false;
+      setResults((prev) => (prev ? { ...prev, selectedIndices: next } : prev));
+      return true;
+    },
+    [photos, results]
+  );
+  const removeResultPick = useCallback((index) => {
+    setResults((prev) =>
+      prev && prev.selectedIndices.length > 1
+        ? { ...prev, selectedIndices: prev.selectedIndices.filter((i) => i !== index) }
+        : prev
+    );
+  }, []);
 
   /** Fresh captions & songs for the current selection, without re-scoring. */
   const newCaptions = useCallback(async () => {
@@ -271,6 +292,8 @@ export function useCurator() {
     newCaptions,
     rerolling,
     rerollPicks,
+    swapResultPick,
+    removeResultPick,
     startOver,
   };
 }

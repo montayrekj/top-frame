@@ -24,7 +24,7 @@ const frameRatio = (cover) => {
   return Math.min(1.91, Math.max(0.8, r));
 };
 
-function Carousel({ picks, stale }) {
+function Carousel({ picks, stale, onSwap, onRemove }) {
   const track = useRef(null);
   const [active, setActive] = useState(0);
   const [viewing, setViewing] = useState(null); // photo shown full size
@@ -76,6 +76,34 @@ function Carousel({ picks, stale }) {
               {viewing.name}
             </h2>
             <img className="preview-img" src={viewing.uri} alt={viewing.name} />
+            {(onSwap || onRemove) && (
+              <div className="preview-bar">
+                <p>Not feeling this one?</p>
+                <div className="preview-actions">
+                  {onRemove && picks.length > 1 && (
+                    <button
+                      className="btn btn-quiet-dark"
+                      onClick={() => {
+                        onRemove(viewing);
+                        setViewing(null);
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                  {onSwap && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        if (onSwap(viewing)) setViewing(null);
+                      }}
+                    >
+                      Swap for another
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <button className="icon-btn sheet-close" onClick={() => setViewing(null)} aria-label="Close">
               <IconClose />
             </button>
@@ -86,7 +114,18 @@ function Carousel({ picks, stale }) {
   );
 }
 
-export default function Results({ results, photos, onNewCaptions, recaptioning, onReroll, rerolling, onAdjust, onNewPost }) {
+export default function Results({
+  results,
+  photos,
+  onNewCaptions,
+  recaptioning,
+  onReroll,
+  rerolling,
+  onSwapPick,
+  onRemovePick,
+  onAdjust,
+  onNewPost,
+}) {
   const { selectedIndices, songs, scores, draft, culled } = results;
   // When the user's own words were a caption, their polished draft leads as "Your caption".
   const captions = draft ? [{ tone: 'yours', text: draft }, ...results.captions] : results.captions;
@@ -145,7 +184,14 @@ export default function Results({ results, photos, onNewCaptions, recaptioning, 
           Your top {picks.length}
         </h1>
         <div className="results-subrow">
-          <p className="results-sub">Picked from {photos.length} photos, in posting order.</p>
+          <p className="results-sub">
+            Picked from {photos.length} photos, in posting order.
+            {results.review?.replaced?.length > 0 &&
+              ` Swapped out ${results.review.replaced.length} with closed eyes, awkward moments or clutter.`}
+            {results.momentCount > 0 &&
+              results.momentCount < picks.length &&
+              ` Your roll has about ${results.momentCount} distinct moments, so a few appear twice from different angles.`}
+          </p>
           {onReroll && (
             <button className="btn-link" onClick={onReroll} disabled={rerolling}>
               <IconRefresh size={16} className={rerolling ? 'spin' : ''} />
@@ -155,7 +201,20 @@ export default function Results({ results, photos, onNewCaptions, recaptioning, 
         </div>
       </header>
 
-      <Carousel key={selectedIndices.join(',')} picks={picks} stale={rerolling} />
+      <Carousel
+        key={selectedIndices.join(',')}
+        picks={picks}
+        stale={rerolling}
+        onSwap={
+          onSwapPick &&
+          ((photo) => {
+            const ok = onSwapPick(photos.indexOf(photo));
+            showFlash(ok ? 'Swapped in another shot' : 'No other shots left to swap in');
+            return ok;
+          })
+        }
+        onRemove={onRemovePick && ((photo) => onRemovePick(photos.indexOf(photo)))}
+      />
 
       <div className="actions">
         {shareable ? (

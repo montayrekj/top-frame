@@ -1,11 +1,16 @@
 // Web Worker: decode + analyse photos off the main thread so big picks never freeze the page.
-import { analyse } from './imageOps.web.js';
+//   op 'analyse' (default): everything preparePhoto needs
+//   op 'detail': a larger JPEG for the final review
+import { analyse, detailJpeg } from './imageOps.web.js';
 
-self.onmessage = async ({ data: { id, blob } }) => {
+self.onmessage = async ({ data: { id, blob, op = 'analyse' } }) => {
   try {
     const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
     try {
-      const result = await analyse(bitmap, bitmap.width, bitmap.height);
+      const result =
+        op === 'detail'
+          ? { blob: await detailJpeg(bitmap, bitmap.width, bitmap.height) }
+          : await analyse(bitmap, bitmap.width, bitmap.height);
       self.postMessage({ id, ok: true, result });
     } finally {
       bitmap.close();

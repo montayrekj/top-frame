@@ -9,10 +9,10 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
-import { scoreBatch, selectDiverse, writeCaptions, friendlyError } from './curate.js';
+import { scoreBatch, selectDiverse, writeCaptions, reviewPhotos, friendlyError } from './curate.js';
 
 export const MAX_SELECT = 50; // matches the app (Instagram itself allows 20 per post)
-const MAX_PHOTOS_PER_REQUEST = 80; // select may see ~65 small candidates for a 50-photo pick
+const MAX_PHOTOS_PER_REQUEST = 120; // select may see ~100 small candidates for a 50-photo pick
 
 const app = express();
 app.use(cors());
@@ -88,6 +88,17 @@ app.post(
 );
 
 app.post(
+  '/api/review',
+  route(async (body) => {
+    const { items } = body;
+    requirePhotos(items?.map?.((i) => i?.photo), 'photos');
+    if (!items.every((i) => Number.isInteger(i.index))) throw new BadRequest('Each photo needs an index.');
+    const detail = body.detail === 'medium' ? 'medium' : 'high';
+    return { reviews: await reviewPhotos({ items, detail }) };
+  })
+);
+
+app.post(
   '/api/select',
   route(async (body) => {
     const { candidates } = body;
@@ -97,14 +108,19 @@ app.post(
     const previous = Array.isArray(body.previous)
       ? body.previous.filter((i) => Number.isInteger(i)).slice(0, MAX_PHOTOS_PER_REQUEST)
       : [];
-    const selectedIndices = await selectDiverse({
-      candidates,
+    return selectDiverse({
+      candidates: candidates.map(({ index, score, photo, shot, takenAt }) => ({
+        index,
+        score,
+        photo,
+        shot: Number.isInteger(shot) ? shot : undefined,
+        takenAt: Number.isFinite(takenAt) ? takenAt : undefined,
+      })),
       count: clampCount(body.count),
       mood: moodOf(body),
       note: noteOf(body),
       previous,
     });
-    return { selectedIndices };
   })
 );
 

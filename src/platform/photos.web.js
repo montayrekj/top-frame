@@ -8,9 +8,15 @@
 //   hash, colors — near-duplicate fingerprints;  sharpness — local blur signal
 // Decoding + analysis run in Web Workers (OffscreenCanvas) when available, else on the main thread.
 
-import { analyse } from './imageOps.web.js';
+import { analyse, detailJpeg } from './imageOps.web.js';
+import { readCaptureTime } from './exifTime.web.js';
 
 const HEIC_RE = /\.(heic|heif)$/i;
+// "IMG_1234.HEIC", "LIV00310.jpg", "DSC_0042.JPG" → 1234 / 310 / 42 (frames shot moments apart are close).
+const shotNumber = (name) => {
+  const m = /(\d{2,})(?:\D*)\.[a-z0-9]+$/i.exec(name || '');
+  return m ? Number(m[1]) : null;
+};
 const isHeicFile = (file) => /image\/hei[cf]/i.test(file.type) || HEIC_RE.test(file.name);
 
 // ---------- HEIC → JPEG (loaded only when a HEIC can't be decoded natively, e.g. Chrome/Firefox) ----------
@@ -78,7 +84,7 @@ function getPool() {
   return pool;
 }
 
-function analyseInWorker(blob) {
+function runInWorker(blob, op = 'analyse') {
   const workers = getPool();
   if (!workers) return null;
   const id = ++seq;
@@ -86,7 +92,7 @@ function analyseInWorker(blob) {
     const timer = setTimeout(() => breakPool('Photo worker stopped responding'), WORKER_JOB_TIMEOUT_MS);
     pending.set(id, { resolve, reject, timer });
     try {
-      workers[id % workers.length].postMessage({ id, blob });
+      workers[id % workers.length].postMessage({ id, blob, op });
     } catch (err) {
       clearTimeout(timer);
       pending.delete(id);
@@ -96,12 +102,13 @@ function analyseInWorker(blob) {
 }
 
 // ---------- Main-thread fallback ----------
-async function analyseHere(blob) {
+async function analyseHere(blob, op = 'analyse') {
+  const run = (src, w, h) => (op === 'detail' ? detailJpeg(src, w, h).then((b) => ({ blob: b })) : analyse(src, w, h));
   if (typeof createImageBitmap === 'function') {
     try {
       const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
       try {
-        return await analyse(bmp, bmp.width, bmp.height);
+        return await run(bmp, bmp.width, bmp.height);
       } finally {
         bmp.close();
       }
@@ -118,14 +125,14 @@ async function analyseHere(blob) {
       el.onerror = () => reject(new Error('Could not decode image'));
       el.src = url;
     });
-    return await analyse(img, img.naturalWidth, img.naturalHeight);
+    return await run(img, img.naturalWidth, img.naturalHeight);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-async function analyseBlob(blob) {
-  const viaWorker = analyseInWorker(blob);
+async function analyseBlob(blob, op = 'analyse') {
+  const viaWorker = runInWorker(blob, op);
   if (viaWorker) {
     try {
       return await viaWorker;
@@ -133,7 +140,7 @@ async function analyseBlob(blob) {
       // the worker couldn't decode it; let the main thread try (it has more decoders)
     }
   }
-  return analyseHere(blob);
+  return analyseHere(blob, op);
 }
 
 const blobToBase64 = (blob) =>
@@ -146,6 +153,7 @@ const blobToBase64 = (blob) =>
 
 /** File → Photo { id, name, uri, thumb, width, height, hash, colors, sharpness, upload } */
 export async function preparePhoto(file) {
+  const takenAt = await readCaptureTime(file); // read before re-encoding strips it; never uploaded as-is
   let source = file;
   let converted = false;
   let result;
@@ -168,6 +176,8 @@ export async function preparePhoto(file) {
     hash: result.hash,
     colors: result.colors,
     sharpness: result.sharpness,
+    takenAt, // capture time (ms) or null
+    shot: shotNumber(file.name), // the camera's frame number from the file name, or null
     upload: { name, mimeType: 'image/jpeg', data: await blobToBase64(result.uploadBlob) },
     // 384px copy: lets a 50-photo pick send all its candidates in one selection request
     uploadLite: result.liteBlob
@@ -181,4 +191,21 @@ export function releasePhoto(photo) {
   for (const url of [photo?.uri, photo?.thumb]) {
     if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
   }
+}
+
+// Larger copies for the final review, made once per photo and only when a photo is reviewed.
+const detailCache = new WeakMap();
+
+/** Photo → { name, mimeType, data } — a 960px JPEG from the original (EXIF stripped). */
+export function prepareDetail(photo) {
+  if (!detailCache.has(photo)) {
+    const job = (async () => {
+      const original = await fetch(photo.uri).then((r) => r.blob());
+      const { blob } = await analyseBlob(original, 'detail');
+      return { name: photo.name, mimeType: 'image/jpeg', data: await blobToBase64(blob) };
+    })();
+    job.catch(() => detailCache.delete(photo)); // let a later attempt retry
+    detailCache.set(photo, job);
+  }
+  return detailCache.get(photo);
 }

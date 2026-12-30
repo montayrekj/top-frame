@@ -53,6 +53,13 @@ export const STATUS_WORDS = {
     'Polishing hashtags',
   ],
   captions: ['Finding the words', 'Rewriting', 'Digging through crates', 'Polishing hashtags', 'Picking the soundtrack'],
+  review: [
+    'Checking for blinks',
+    'Looking closer at faces',
+    'Spotting messy tables',
+    'Making sure everyone looks good',
+    'Swapping out the awkward ones',
+  ],
 };
 
 // Honest reassurance for long runs (seconds elapsed → line).
@@ -66,4 +73,5 @@ export const STAGE_LABEL = {
   score: 'Scoring photos',
   select: 'Picking your set & writing captions',
   captions: 'Writing new captions',
+  review: 'Double-checking your picks',
 };

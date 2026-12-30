@@ -35,6 +35,8 @@ export function createApiClient({ baseUrl = '' } = {}) {
       post('/api/select', { candidates, count, mood, note, previous }, signal),
     /** @returns {Promise<{ captions: object[], songs: object[], draft: string }>} */
     captions: ({ photos, mood, note }, signal) => post('/api/captions', { photos, mood, note }, signal),
+    /** Final close look at photos about to be shown. @returns {Promise<{ reviews: {index:number, issues:string[]}[] }>} */
+    review: ({ items, detail }, signal) => post('/api/review', { items, detail }, signal),
     /** Is this access key valid? @returns {Promise<{ valid: boolean }>} */
     checkAccess: (key, signal) => post('/api/access', { key }, signal),
   };
