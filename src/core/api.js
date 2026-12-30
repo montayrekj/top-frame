@@ -20,7 +20,7 @@ export function createApiClient({ baseUrl = '' } = {}) {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 413) throw new Error('That upload was too large. Try fewer photos at a time.');
+      if (response.status === 413) throw new Error('That was too much to send in one go. Please try again.');
       throw new Error(data.error || `Something went wrong (${response.status}). Try again.`);
     }
     return data;

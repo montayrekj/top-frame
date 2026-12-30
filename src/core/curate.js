@@ -12,6 +12,22 @@ import { cullRoll } from './cull';
 const SCORE_BATCH = 30; // photos per /api/score request (~2–2.5 MB at 640px); fewer requests = less quota
 const SCORE_CONCURRENCY = 5; // a 230-photo roll is ~8 batches; Flash-Lite free tier allows 15 requests/min
 const MAX_POOL = 40; // candidates sent to /api/select
+// Vercel rejects request bodies over 4.5 MB (before our server sees them). Detailed camera photos can
+// be 150 KB+ each even at 640px, so every request is packed by size, not just by photo count.
+const MAX_REQUEST_CHARS = 3_600_000;
+const sizeOf = (upload) => (upload?.data?.length || 0) + 256; // base64 + JSON/name overhead
+
+/** Longest prefix of `items` whose uploads fit in one request (always at least one item). */
+function fitRequest(items, uploadOf) {
+  let total = 0;
+  let n = 0;
+  for (const item of items) {
+    total += sizeOf(uploadOf(item));
+    if (n > 0 && total > MAX_REQUEST_CHARS) break;
+    n++;
+  }
+  return items.slice(0, n);
+}
 
 /** How many top-scored photos to show the selector: room to drop duplicates, capped for payload size. */
 export const poolSizeFor = (count, total) => Math.min(total, Math.max(count * 3, count + 5), MAX_POOL);
@@ -39,8 +55,10 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   // 1. Score what's left, a few batches at a time. The server labels photos by position in the
   //    batch list, so we map those positions back to roll indices.
   const batches = [];
-  for (let start = 0; start < send.length; start += SCORE_BATCH) {
-    batches.push({ start, indices: send.slice(start, start + SCORE_BATCH) });
+  for (let start = 0; start < send.length; ) {
+    const indices = fitRequest(send.slice(start, start + SCORE_BATCH), (i) => uploads[i]);
+    batches.push({ start, indices });
+    start += indices.length;
   }
   let scored = 0;
   onProgress({ stage: 'score', done: 0, total: send.length });
@@ -58,7 +76,10 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   // 2 + 3 run in parallel. Selection picks a varied, duplicate-free set; captions only need the
   //    overall vibe, so they're written from the top distinct shots instead of waiting for it.
   const ranked = [...scores].sort((a, b) => b.score - a.score);
-  const pool = takeDistinct(ranked, poolSizeFor(count, ranked.length), (s) => photos[s.index]);
+  const pool = fitRequest(
+    takeDistinct(ranked, poolSizeFor(count, ranked.length), (s) => photos[s.index]),
+    (s) => uploads[s.index]
+  );
   const captionSet = pool.slice(0, count);
   const shortlist = pool.slice(0, 9).map((s) => s.index);
 
@@ -86,5 +107,6 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
 
 /** Just step 3 again — fresh captions/songs for an existing selection. */
 export async function recaption({ api, photos, selectedIndices, mood, note = '', signal }) {
-  return api.captions({ photos: selectedIndices.map((i) => photos[i].upload), mood, note }, signal);
+  const fit = fitRequest(selectedIndices, (i) => photos[i].upload);
+  return api.captions({ photos: fit.map((i) => photos[i].upload), mood, note }, signal);
 }

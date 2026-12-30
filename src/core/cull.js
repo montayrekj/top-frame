@@ -2,15 +2,18 @@
 //
 // 1. Near-duplicates: group look-alike photos (burst shots, tiny reframes); each group sends only its
 //    SHARPEST frame to the AI. Sharpness is reliable here because frames in a group show the same scene.
-// 2. Blur: across different scenes the sharpness number is only loosely comparable (silhouettes, skies
-//    and soft portraits read low), so only the clearly blurry tail of THIS roll is set aside, and the
-//    user can include it again. Nothing is dropped silently.
+// 2. Blur: sharpness is edge steepness (see imageOps), which stays high for bokeh / portrait-mode shots
+//    with a crisp subject. A photo is set aside only when it is blurry in absolute terms AND clearly
+//    softer than the rest of THIS roll; the user can include it again. Nothing is dropped silently.
+//    Photos with too few edges to judge (sharpness NaN: fog, plain sky) are never set aside.
 
 import { isNearDuplicate } from './similarity';
 
-const MIN_ROLL_FOR_BLUR = 8; // too few photos to judge "relatively blurry"
-const BLUR_RELATIVE = 0.35; // below 35% of the roll's median sharpness…
-const BLUR_MAX_SHARE = 0.15; // …and never more than the bottom 15% of the roll
+const MIN_ROLL_FOR_BLUR = 5; // too few photos to judge "relatively blurry"
+const BLUR_ABSOLUTE = 0.33; // crisp edges score ≈ 0.43–0.60; out-of-focus ≈ 0.20–0.32
+const BLUR_RELATIVE = 0.7; // …and below 70% of the roll's median (a whole soft roll isn't culled)
+const BLUR_MAX_SHARE = 0.25; // …and never more than a quarter of the roll (rounded up)
+const sharpOf = (p) => (Number.isFinite(p?.sharpness) ? p.sharpness : -1);
 
 /**
  * @param {{ hash?: string, colors?: number[], sharpness?: number }[]} photos
@@ -37,20 +40,21 @@ export function cullRoll(photos, { includeBlurry = false } = {}) {
   });
 
   const reps = members.map((group) =>
-    group.reduce((best, i) => ((photos[i].sharpness ?? 0) > (photos[best].sharpness ?? 0) ? i : best), group[0])
+    group.reduce((best, i) => (sharpOf(photos[i]) > sharpOf(photos[best]) ? i : best), group[0])
   );
   members.forEach((group, g) => group.forEach((i) => (groupOf[i] = reps[g])));
   const similar = members.flatMap((group, g) => group.filter((i) => i !== reps[g]));
 
   let blurry = [];
   if (!includeBlurry && reps.length >= MIN_ROLL_FOR_BLUR) {
-    const values = reps.map((i) => photos[i].sharpness).filter((v) => Number.isFinite(v));
-    if (values.length === reps.length) {
-      const sorted = [...values].sort((a, b) => a - b);
+    const judged = reps.filter((i) => Number.isFinite(photos[i].sharpness));
+    if (judged.length >= MIN_ROLL_FOR_BLUR) {
+      const sorted = judged.map((i) => photos[i].sharpness).sort((a, b) => a - b);
       const median = sorted[sorted.length >> 1];
-      const maxCount = Math.floor(reps.length * BLUR_MAX_SHARE);
-      blurry = reps
-        .filter((i) => photos[i].sharpness < median * BLUR_RELATIVE)
+      const cutoff = Math.min(BLUR_ABSOLUTE, median * BLUR_RELATIVE);
+      const maxCount = Math.ceil(reps.length * BLUR_MAX_SHARE);
+      blurry = judged
+        .filter((i) => photos[i].sharpness < cutoff)
         .sort((a, b) => photos[a].sharpness - photos[b].sharpness)
         .slice(0, maxCount);
     }

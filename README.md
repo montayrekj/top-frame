@@ -41,7 +41,7 @@ The first 3 curations are free (counted on the device); after that TopFrame Pro 
 
 ## Private access links (family)
 
-Set `ACCESS_KEYS` (comma-separated) in `.env` and in Vercel's environment variables, then share `https://<your-domain>/curate/?key=<key>`. Opening the link unlocks unlimited curations on that device; the key is removed from the address bar, and nothing in the UI mentions keys. The app re-checks the key with the server on every launch, so deleting a key from `ACCESS_KEYS` (and redeploying) revokes it everywhere.
+Set `ACCESS_KEYS` (comma-separated) in `.env` and in Vercel's environment variables, then share `https://<your-domain>/?key=<key>` (opens the landing page) or `https://<your-domain>/curate/?key=<key>` (straight into the app). Generate a key with `npm run key`. Opening the link unlocks unlimited curations on that device; the key is removed from the address bar, and nothing in the UI mentions keys. The app re-checks the key with the server on every launch, so deleting a key from `ACCESS_KEYS` (and redeploying) revokes it everywhere.
 
 ## Installing on a phone
 

@@ -132,6 +132,9 @@ export function useCurator() {
     setError('');
     setResults(null);
     setProgress({ stage: 'score', done: 0, total: photos.length, fraction: 0.02 });
+    // Requests run in parallel: once the run ends (done, failed or cancelled), late progress from a
+    // request still in flight must not reopen the progress sheet.
+    let ended = false;
     try {
       const result = await curate({
         api,
@@ -141,15 +144,17 @@ export function useCurator() {
         includeBlurry,
         count: targetCount,
         signal: controller.signal,
-        onProgress: (p) => !controller.signal.aborted && setProgress(toProgress(p)),
+        onProgress: (p) => !ended && !controller.signal.aborted && setProgress(toProgress(p)),
       });
       if (controller.signal.aborted) return false;
       setResults(result);
       return true;
     } catch (err) {
+      controller.abort(); // stop the other in-flight requests (no wasted AI quota)
       if (err?.name !== 'AbortError') setError(err.message);
       return false;
     } finally {
+      ended = true;
       if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }

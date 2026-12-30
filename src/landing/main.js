@@ -1,4 +1,5 @@
 import './landing.css';
+import './access.js';
 
 // The hero roll "edits itself" as you scroll: near-duplicates are cut, then the picks
 // earn their gold numbers in carousel order, then the caption + song arrive.

@@ -3,6 +3,15 @@
 
 export const UPLOAD_MAX_DIM = 640;
 export const UPLOAD_QUALITY = 0.78;
+// Keep each upload small enough that a full selection request (40 candidates) fits under the
+// hosting limit, even for detailed camera photos. Steps down quality, then size, only when needed.
+export const UPLOAD_TARGET_BYTES = 64 * 1024;
+const UPLOAD_STEPS = [
+  [UPLOAD_MAX_DIM, UPLOAD_QUALITY],
+  [UPLOAD_MAX_DIM, 0.68],
+  [560, 0.66],
+  [480, 0.64],
+];
 export const THUMB_MAX_DIM = 360;
 export const THUMB_QUALITY = 0.72;
 
@@ -68,51 +77,83 @@ export function colorThumb(source) {
 }
 
 /**
- * Sharpness of the photo's sharpest region: on a ~320px grey copy split 4×4, each tile's Laplacian
- * variance normalised by its own contrast; the 2nd-best tile is returned (robust to one noisy patch).
- * Comparable between frames of the same scene (bursts); only loosely comparable across scenes.
+ * Sharpness as EDGE STEEPNESS: for pixels on a real edge (local contrast ≥ EDGE_MIN_CONTRAST in a
+ * 9×9 window), |gradient| ÷ that local contrast; returns the mean of the EDGE_TOP steepest.
+ *
+ * Why this and not "amount of fine detail" (Laplacian variance): blur spreads every edge, so a
+ * blurry photo has no steep edges anywhere, while a portrait-mode / bokeh shot keeps a crisp subject
+ * even though most of the frame is soft. Dividing by local contrast makes it independent of texture,
+ * so values compare across different scenes: crisp ≈ 0.43–0.60, out of focus ≈ 0.20–0.32.
+ * Returns NaN when the photo has too few edges to judge (fog, plain sky): never treat that as blurry.
  */
+const EDGE_WINDOW = 9;
+const EDGE_MIN_CONTRAST = 32;
+const EDGE_TOP = 60;
 export function sharpness(source) {
-  const scale = Math.min(1, 320 / Math.max(source.width, source.height));
-  const w = Math.max(16, Math.round(source.width * scale));
-  const h = Math.max(16, Math.round(source.height * scale));
-  const px = readPixels(source, 0, 0, source.width, source.height, w, h);
+  const w = source.width;
+  const h = source.height;
+  const px = readPixels(source, 0, 0, w, h, w, h);
   const g = new Float32Array(w * h);
   for (let i = 0; i < g.length; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-  const G = 4;
-  const tw = Math.floor(w / G);
-  const th = Math.floor(h / G);
-  const scores = [];
-  for (let ty = 0; ty < G; ty++) {
-    for (let tx = 0; tx < G; tx++) {
-      let ls = 0, ls2 = 0, s = 0, s2 = 0, n = 0;
-      for (let y = Math.max(1, ty * th); y < Math.min(h - 1, (ty + 1) * th); y++) {
-        for (let x = Math.max(1, tx * tw); x < Math.min(w - 1, (tx + 1) * tw); x++) {
-          const i = y * w + x;
-          const v = g[i];
-          const l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * v;
-          ls += l;
-          ls2 += l * l;
-          s += v;
-          s2 += v * v;
-          n++;
-        }
+
+  // Local max/min in a window: horizontal pass, then vertical over the horizontal results.
+  const r = EDGE_WINDOW >> 1;
+  const rowMax = new Float32Array(w * h);
+  const rowMin = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let mx = -1;
+      let mn = 256;
+      for (let k = Math.max(0, x - r), end = Math.min(w - 1, x + r); k <= end; k++) {
+        const v = g[y * w + k];
+        if (v > mx) mx = v;
+        if (v < mn) mn = v;
       }
-      if (!n) continue;
-      const lapVar = ls2 / n - (ls / n) ** 2;
-      const intVar = s2 / n - (s / n) ** 2;
-      if (intVar > 25) scores.push(lapVar / intVar); // skip flat tiles (sky, walls)
+      rowMax[y * w + x] = mx;
+      rowMin[y * w + x] = mn;
     }
   }
-  scores.sort((a, b) => b - a);
-  return scores.length ? scores[Math.min(1, scores.length - 1)] : 0;
+
+  const steep = [];
+  for (let y = 1 + r; y < h - 1 - r; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      let mx = -1;
+      let mn = 256;
+      for (let k = y - r; k <= y + r; k++) {
+        const i = k * w + x;
+        if (rowMax[i] > mx) mx = rowMax[i];
+        if (rowMin[i] < mn) mn = rowMin[i];
+      }
+      const contrast = mx - mn;
+      if (contrast < EDGE_MIN_CONTRAST) continue;
+      const i = y * w + x;
+      const gx = (g[i + 1] - g[i - 1]) / 2;
+      const gy = (g[i + w] - g[i - w]) / 2;
+      steep.push(Math.hypot(gx, gy) / contrast);
+    }
+  }
+  if (steep.length < EDGE_TOP) return NaN;
+  const sorted = Float32Array.from(steep).sort();
+  let sum = 0;
+  for (let k = sorted.length - EDGE_TOP; k < sorted.length; k++) sum += sorted[k];
+  return sum / EDGE_TOP;
+}
+
+async function encodeUpload(upload) {
+  let blob;
+  for (const [dim, quality] of UPLOAD_STEPS) {
+    const canvas = dim >= Math.max(upload.width, upload.height) ? upload : drawScaled(upload, upload.width, upload.height, dim);
+    blob = await toJpegBlob(canvas, quality); // re-encoding drops EXIF (GPS, camera data)
+    if (blob.size <= UPLOAD_TARGET_BYTES) break;
+  }
+  return blob;
 }
 
 /** Everything we derive from one decoded image (ImageBitmap or <img>). */
 export async function analyse(source, width, height) {
   const upload = drawScaled(source, width, height, UPLOAD_MAX_DIM);
   const thumbBlob = await toJpegBlob(drawScaled(upload, upload.width, upload.height, THUMB_MAX_DIM), THUMB_QUALITY);
-  const uploadBlob = await toJpegBlob(upload, UPLOAD_QUALITY); // re-encoding drops EXIF (GPS, camera data)
+  const uploadBlob = await encodeUpload(upload);
   return {
     width,
     height,
