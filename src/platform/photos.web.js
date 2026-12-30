@@ -36,7 +36,7 @@ const canUseWorkers =
 const isAppleMobile =
   typeof navigator !== 'undefined' &&
   (/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-const WORKER_JOB_TIMEOUT_MS = 12000;
+const WORKER_JOB_TIMEOUT_MS = 25000; // jobs queue one at a time per worker, so allow for waiting behind another decode
 
 /** How many photos to read at once. iPhone/iPad Safari has tight canvas/decode memory limits. */
 export const prepareConcurrency = isAppleMobile ? 2 : 4;

@@ -322,11 +322,10 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   report('select');
 
   // Start the large copies for the likely picks while the selector thinks (device work, no tokens).
+  // Two at a time, best first: each one decodes a full-size original (~100 MB on a 24 MP photo).
   if (detailOf) {
-    pool
-      .filter((p) => p.people !== 0)
-      .slice(0, count + 4)
-      .forEach((p) => detailOf(photos[p.index]).catch(() => {}));
+    const likely = pool.filter((p) => p.people !== 0).slice(0, count + 4);
+    mapLimit(likely, PREP_CONCURRENCY, (p) => detailOf(photos[p.index]).catch(() => {})).catch(() => {});
   }
   const { selectedIndices: chosen, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, signal });
   flags.picked = true;
