@@ -37,13 +37,17 @@ The first 3 curations are free (counted on the device); after that TopFrame Pro 
    ```bash
    npm run dev
    ```
-   Starts the API (port 3001) and Vite (port 5173): the landing page is at `/`, the app at `/app/`. Vite also listens on your LAN, so you can open it on your phone at `http://<your-computer-ip>:5173`.
+   Starts the API (port 3001) and Vite (port 5173): the landing page is at `/`, the curation app at `/curate/`. Vite also listens on your LAN, so you can open it on your phone at `http://<your-computer-ip>:5173`.
+
+## Private access links (family)
+
+Set `ACCESS_KEYS` (comma-separated) in `.env` and in Vercel's environment variables, then share `https://<your-domain>/curate/?key=<key>`. Opening the link unlocks unlimited curations on that device; the key is removed from the address bar, and nothing in the UI mentions keys. The app re-checks the key with the server on every launch, so deleting a key from `ACCESS_KEYS` (and redeploying) revokes it everywhere.
 
 ## Installing on a phone
 
 The service worker only registers in a production build served over HTTPS (or `localhost`), so test installs against a deployed URL:
 
-The installed app opens straight to `/app/` (the landing page stays at `/`).
+The installed app opens straight to `/curate/` (the landing page stays at `/`). Old `/app/` links redirect there, keeping any `?key=`.
 
 - **iPhone (Safari)** — Share → *Add to Home Screen*
 - **Android (Chrome)** — menu → *Install app*
@@ -76,7 +80,8 @@ src/platform/        platform adapters: *.web.js now, *.native.js later
 src/components/      web UI (React DOM) — gets rewritten with RN primitives
 src/landing/         marketing landing page (static HTML in /index.html + CSS + scroll script); web-only
 src/tokens.css       design tokens shared by the app and the landing page
-app/index.html       the app's HTML entry (served at /app/)
+curate/index.html    the curation app's HTML entry (served at /curate/)
+app/index.html       redirect from the old /app/ path
 public/examples/     sample photos for the app's welcome screen (Unsplash License, see CREDITS.md)
 public/landing/      sample camera roll + carousel for the landing page (same license, credited in CREDITS.md)
 ```

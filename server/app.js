@@ -6,6 +6,7 @@
 //   POST /api/select    { mood, count, candidates[{index,score,photo}] } → { selectedIndices }
 //   POST /api/captions  { mood, photos[] }                         → { captions, songs }
 // A photo is { name?, mimeType, data(base64) }.
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { scoreBatch, selectDiverse, writeCaptions, friendlyError } from './curate.js';
@@ -42,6 +43,27 @@ const moodOf = (body) => String(body?.mood ?? '').slice(0, 200);
 const noteOf = (body) => String(body?.note ?? '').slice(0, 600);
 
 /** Wrap a handler with config checks and uniform error responses. */
+// ---------- Access keys (e.g. family): unlimited curations ----------
+// ACCESS_KEYS="key1,key2" in the server environment. Remove a key to revoke it everywhere.
+const accessKeys = () =>
+  (process.env.ACCESS_KEYS || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+export function isValidAccessKey(key) {
+  const given = Buffer.from(String(key ?? '').trim());
+  if (!given.length) return false;
+  return accessKeys().some((k) => {
+    const want = Buffer.from(k);
+    return want.length === given.length && crypto.timingSafeEqual(want, given);
+  });
+}
+
+app.post('/api/access', (req, res) => {
+  res.json({ valid: isValidAccessKey(req.body?.key) });
+});
+
 const route = (handler) => async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
     return res.status(500).json({ error: 'The server is missing its GEMINI_API_KEY.' });

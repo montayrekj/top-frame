@@ -7,7 +7,7 @@ related_targets: ["src/landing/landing.css","src/landing/main.js"]
 
 # TopFrame landing page
 
-Scope: index.html (+ src/landing/*), the page before the app (/app/). Visitor mode: Persuade. Audience: everyday posters arriving from a link on their phone. Action: "Try it free" (opens /app/). Inherits the established TopFrame world (DESIGN.md); no new palette or type.
+Scope: index.html (+ src/landing/*), the page before the app (/curate/). Visitor mode: Persuade. Audience: everyday posters arriving from a link on their phone. Action: "Try it free" (opens /curate/). Inherits the established TopFrame world (DESIGN.md); no new palette or type.
 
 User asks: explain the problem, how TopFrame solves it, and the pricing; appealing and converts. Confirmed: labelled sample demo now (owner's own photos later), a founder note drafted for the owner to edit, lean on all four edges (kills duplicates, whole post in one go, no download, fair price), one plain privacy answer. No invented testimonials, counts or claims.
 

@@ -15,8 +15,8 @@ export default defineConfig({
         name: 'TopFrame — Your best post, picked',
         short_name: 'TopFrame',
         description: 'Pick your best photos and get caption & song suggestions for Instagram.',
-        id: '/app/',
-        start_url: '/app/',
+        id: '/app/', // stable identity: existing home-screen installs keep working
+        start_url: '/curate/',
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
@@ -35,8 +35,8 @@ export default defineConfig({
         // Marketing photos aren't needed offline; the HEIC converter (~3 MB) loads on demand only.
         globIgnores: ['landing/**', '**/heic-to-*.js'],
         // Offline: app routes fall back to the app shell; the API always needs the network.
-        navigateFallback: '/app/index.html',
-        navigateFallbackAllowlist: [/^\/app/],
+        navigateFallback: '/curate/index.html',
+        navigateFallbackAllowlist: [/^\/curate/],
         navigateFallbackDenylist: [/^\/api\//],
       },
     }),
@@ -45,7 +45,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         landing: 'index.html',
-        app: 'app/index.html',
+        curate: 'curate/index.html',
+        legacyApp: 'app/index.html', // redirect: /app/ → /curate/
       },
     },
   },

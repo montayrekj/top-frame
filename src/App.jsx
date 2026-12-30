@@ -94,6 +94,28 @@ export default function App() {
     if (await analyze()) trial.recordCuration(rollSize);
   };
 
+  // Private access links (owner → family): /curate/?key=… unlocks this device, then the key is removed
+  // from the address bar. Deliberately invisible: no UI mentions keys, and a wrong key says nothing.
+  const [linkKeyNotice, setLinkKeyNotice] = useState('');
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get('key');
+    if (!key) return;
+    params.delete('key');
+    const rest = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+    trial
+      .redeemKey(key)
+      .then((ok) => ok && setLinkKeyNotice('You’re all set. Curate as much as you like.'))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!linkKeyNotice) return;
+    const t = setTimeout(() => setLinkKeyNotice(''), 4000);
+    return () => clearTimeout(t);
+  }, [linkKeyNotice]);
+
   // Land at the top of the results.
   useEffect(() => {
     if (results) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -148,7 +170,7 @@ export default function App() {
       <header className="topbar">
         <Wordmark />
         <div className="topbar-actions">
-          {trial.isPro ? null : trial.remaining > 0 ? (
+          {trial.unlimited || trial.isPro ? null : trial.remaining > 0 ? (
             <button className="pill" onClick={() => setProOpen(true)}>
               {trial.remaining} free left
             </button>
@@ -318,13 +340,21 @@ export default function App() {
           )}
           {screen === 'welcome' && (
             <p className="dock-hint">
-              {trial.remaining > 0
-                ? `${trial.remaining} free ${trial.remaining === 1 ? 'curation' : 'curations'} left · no account needed`
-                : 'Your free curations are used up'}
+              {trial.unlimited
+                ? 'No account needed'
+                : trial.remaining > 0
+                  ? `${trial.remaining} free ${trial.remaining === 1 ? 'curation' : 'curations'} left · no account needed`
+                  : 'Your free curations are used up'}
               <span className="hint-drag"> · or drag photos onto this page</span>
             </p>
           )}
         </div>
+      )}
+
+      {linkKeyNotice && (
+        <p className="toast show" role="status">
+          {linkKeyNotice}
+        </p>
       )}
 
       {picking && (
