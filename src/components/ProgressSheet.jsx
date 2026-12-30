@@ -135,6 +135,111 @@ function Shortlist({ photos, indices, active }) {
   );
 }
 
+// ---------- Live commentary: the AI's real results, shown as they arrive ----------
+
+const ISSUE_LABEL = {
+  eyes_closed: 'Eyes closed',
+  awkward_mouth: 'Caught mid-word',
+  asleep: 'Someone asleep',
+  awkward_expression: 'Awkward face',
+  looking_away: 'Looking away',
+  messy_scene: 'Messy scene',
+  cut_off: 'Head cut off',
+  obstructed: 'Blocked view',
+  blurry: 'Blurry',
+  weak_overall: 'Not a keeper',
+};
+
+const sceneText = (s) => {
+  const t = String(s || '').trim().replace(/\.$/, '');
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+};
+
+/** Steps through `length` items one at a time; once caught up it loops over everything seen. */
+function useCursor(length, active, ms) {
+  const tick = useTicker(ms, active && length > 0);
+  const [cursor, setCursor] = useState(0);
+  useEffect(() => {
+    if (tick) setCursor((c) => c + 1);
+  }, [tick]);
+  return length ? cursor % length : 0;
+}
+
+/** Types `text` out a letter at a time (instantly under reduced motion). */
+function Typed({ text }) {
+  const [n, setN] = useState(() => (reduceMotion() ? text.length : 0));
+  useEffect(() => {
+    if (reduceMotion()) return setN(text.length);
+    setN(0);
+    const t = setInterval(() => setN((k) => (k >= text.length ? k : k + 1)), 24);
+    return () => clearInterval(t);
+  }, [text]);
+  return (
+    <>
+      {text.slice(0, n)}
+      {n < text.length && <span className="typing-caret" />}
+    </>
+  );
+}
+
+/** Scoring: each photo with its real score and what the AI saw in it. */
+function ScoreReel({ photos, feed, active }) {
+  const i = useCursor(feed.length, active, 1500);
+  const item = feed[i];
+  const photo = item && photos[item.index];
+  if (!photo) return null;
+  return (
+    <>
+      <div className="vf">
+        <img key={`p-${item.index}`} src={photo.thumb || photo.uri} alt="" className="vf-photo" />
+        <CropMarks key={`m-${item.index}`} />
+        <span key={`s-${item.index}`} className="vf-score">
+          {item.score.toFixed(1)}
+        </span>
+      </div>
+      <p className="vf-line">
+        <Typed key={item.index} text={sceneText(item.scene) || 'Taking a look'} />
+      </p>
+    </>
+  );
+}
+
+/** Checking: each pick under a sweeping gold line, then stamped with the real verdict. */
+function CheckLoupe({ photos, feed, picks, active }) {
+  const i = useCursor(feed.length, active, 1600);
+  const tick = useTicker(900, active && !feed.length);
+  const item = feed[i];
+  const index = item ? item.index : picks.length ? picks[tick % picks.length] : null;
+  const photo = index !== null && photos[index];
+  if (!photo) return null;
+  const issue = item?.issues?.find((x) => x !== 'weak_overall') ?? item?.issues?.[0];
+  return (
+    <>
+      <div className="vf">
+        <img key={`p-${index}`} src={photo.thumb || photo.uri} alt="" className="vf-photo" />
+        <span key={`scan-${index}`} className="vf-scan" />
+        {item &&
+          (issue ? (
+            <span key={`v-${index}`} className="vf-stamp is-flag">
+              {ISSUE_LABEL[issue] ?? 'Not a keeper'} · swapping
+            </span>
+          ) : (
+            <span key={`v-${index}`} className="vf-stamp is-ok">
+              <IconCheck size={14} /> Looks great
+            </span>
+          ))}
+      </div>
+      <p className="vf-line">
+        {!item
+          ? 'Looking closer at every face'
+          : issue
+            ? `${ISSUE_LABEL[issue] ?? 'Not a keeper'}. Finding a better shot.`
+            : 'Everyone looks good in this one'}
+      </p>
+    </>
+  );
+}
+
 /** The roll gliding past underneath. */
 function Filmstrip({ photos }) {
   const strip = photos.slice(0, 14);
@@ -160,6 +265,9 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
 
   const reviewing = stage === 'review';
   const top = progress?.poolSize || shortlist.length;
+  const scoreFeed = progress?.scored ?? [];
+  const checkFeed = progress?.checked ?? [];
+  const bestFirst = scoreFeed.length ? [...scoreFeed].sort((a, b) => b.score - a.score).slice(0, Math.max(9, top || 0)) : scoreFeed;
   const detail = reviewing
     ? `Checking faces up close${progress?.total ? ` · ${Math.min(progress.done, progress.total)} of ${progress.total}` : ''}${
         progress?.written ? '' : ' · writing captions'
@@ -182,11 +290,23 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
         Curating your photos
       </h2>
 
-      <div className="edit-bay">
-        {(stage === 'select' || reviewing) && shortlist.length > 0 ? (
-          <Shortlist photos={photos} indices={shortlist} active={open} />
+      <div className="edit-bay" aria-hidden="true">
+        {reviewing ? (
+          <CheckLoupe photos={photos} feed={checkFeed} picks={progress?.picks ?? shortlist} active={open} />
+        ) : scoreFeed.length ? (
+          // While picking (one request, nothing else to show): the best-scored shots, highest first,
+          // each with its real score and what the AI saw in it.
+          <ScoreReel photos={photos} feed={stage === 'select' ? bestFirst : scoreFeed} active={open} />
+        ) : stage === 'select' && shortlist.length > 0 ? (
+          <>
+            <Shortlist photos={photos} indices={shortlist} active={open} />
+            <p className="vf-line">Grouping your top {top} into moments</p>
+          </>
         ) : (
-          <Viewfinder photos={photos} progress={progress} active={open} />
+          <>
+            <Viewfinder photos={photos} progress={progress} active={open} />
+            <p className="vf-line">Taking a first look</p>
+          </>
         )}
         <Filmstrip photos={photos} />
       </div>

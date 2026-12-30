@@ -1828,6 +1828,121 @@ a {
   }
 }
 
+/* ---------- Live commentary in the edit bay ---------- */
+.edit-bay .vf {
+  width: min(100%, 232px, calc((100dvh - 470px) * 0.8));
+  min-width: 150px;
+}
+
+.vf-line {
+  min-height: 2.7em;
+  max-width: 30ch;
+  margin: -2px auto 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-2);
+  text-wrap: balance;
+}
+
+.typing-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: caret-blink 0.9s steps(1) infinite;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The real score springs onto the photo just after it lands (bottom centre, clear of the crop marks). */
+.vf-score {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(17, 17, 19, 0.72);
+  animation: chip-pop 0.5s var(--ease-spring) 0.3s both;
+}
+
+@keyframes chip-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* Check: a gold line sweeps down the photo (the "working" sweep), then the verdict stamps on. */
+.vf-scan {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 34%;
+  border-bottom: 2px solid var(--gold);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--gold) 30%, transparent));
+  transform: translateY(-100%);
+  animation: vf-scan 0.9s var(--ease-out) forwards;
+}
+
+@keyframes vf-scan {
+  to {
+    transform: translateY(300%);
+    opacity: 0;
+  }
+}
+
+.vf-stamp {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  animation: chip-pop 0.45s var(--ease-spring) 0.75s both;
+}
+
+.vf-stamp.is-ok {
+  color: var(--on-gold);
+  background: var(--gold);
+}
+
+.vf-stamp.is-flag {
+  color: #fff;
+  background: rgba(17, 17, 19, 0.78);
+}
+
+/* A finished step's check pops in. */
+.step.is-done .step-label svg {
+  animation: chip-pop 0.5s var(--ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-score,
+  .vf-stamp,
+  .step.is-done .step-label svg {
+    animation: none;
+  }
+  .vf-scan,
+  .typing-caret {
+    display: none;
+  }
+}
+
 /* Pro */
 
 .pro-title {

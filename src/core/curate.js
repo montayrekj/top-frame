@@ -197,7 +197,7 @@ async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdict
       if (err?.name === 'AbortError') throw err;
       for (const it of chunk) verdicts[it.index] ??= []; // review is a bonus: never fail the curation
     }
-    onReviewed?.(chunk.length);
+    onReviewed?.(chunk.length, chunk.map((it) => ({ index: it.index, issues: verdicts[it.index] ?? [] })));
   });
   return verdicts;
 }
@@ -210,7 +210,8 @@ async function reviewAndReplace({ api, photos, pool, picks, momentOf = {}, verdi
   const peopleOf = (i) => pool.find((p) => p.index === i)?.people ?? null;
   let reviewed = 0;
   const total = picks.length;
-  const report = (n) => onProgress?.({ stage: 'review', done: (reviewed += n), total: Math.max(total, reviewed), shortlist: picks.slice(0, 9) });
+  const report = (n, latest = []) =>
+    onProgress?.({ stage: 'review', done: (reviewed += n), total: Math.max(total, reviewed), shortlist: picks.slice(0, 9), latest });
   onProgress?.({ stage: 'review', done: 0, total, shortlist: picks.slice(0, 9) });
 
   await reviewIndices({ api, photos, indices: picks, peopleOf, detailOf, verdicts, signal, onReviewed: report });
@@ -283,15 +284,20 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     start += indices.length;
   }
   let scored = 0;
-  onProgress({ stage: 'score', done: 0, total: send.length });
+  // Running lists for the live waiting screen, sent with EVERY progress update (React batches
+  // updates, so a list sent only once could be dropped before it's drawn).
+  const live = { scored: [], checked: [] };
+  onProgress({ stage: 'score', done: 0, total: send.length, scored: live.scored });
   const batchResults = await mapLimit(batches, SCORE_CONCURRENCY, async ({ start, indices }) => {
     const { scores } = await api.score(
       { photos: indices.map((i) => uploads[i]), startIndex: start, mood, note },
       signal
     );
     scored += indices.length;
-    onProgress({ stage: 'score', done: scored, total: send.length });
-    return scores.map((s) => ({ index: send[s.index], score: s.score, people: s.people ?? null, scene: s.scene || '' }));
+    const results = scores.map((s) => ({ index: send[s.index], score: s.score, people: s.people ?? null, scene: s.scene || '' }));
+    live.scored = [...live.scored, ...results];
+    onProgress({ stage: 'score', done: scored, total: send.length, scored: live.scored });
+    return results;
   });
   const scores = batchResults.flat().sort((a, b) => a.index - b.index);
 
@@ -301,7 +307,18 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   const shortlist = pool.slice(0, 9).map((s) => s.index);
   const flags = { picked: false, written: false };
   const report = (stage, extra = {}) =>
-    onProgress({ stage, ...flags, count, shortlist, poolSize: pool.length, done: 0, total: 1, ...extra });
+    onProgress({
+      stage,
+      ...flags,
+      count,
+      shortlist,
+      poolSize: pool.length,
+      done: 0,
+      total: 1,
+      scored: live.scored,
+      checked: live.checked,
+      ...extra,
+    });
   report('select');
 
   // Start the large copies for the likely picks while the selector thinks (device work, no tokens).
@@ -313,6 +330,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   }
   const { selectedIndices: chosen, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, signal });
   flags.picked = true;
+  flags.picks = chosen;
 
   // 3 + 4 in parallel: captions are written from the ACTUAL picks (their scene descriptions, in
   // order, plus a few images), while the final review checks those picks up close.
@@ -336,6 +354,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
       signal,
       onProgress: (p) => {
         Object.assign(reviewing, { done: p.done, total: p.total });
+        if (p.latest?.length) live.checked = [...live.checked, ...p.latest];
         report('review', { ...reviewing, shortlist: p.shortlist });
       },
     });
