@@ -1,19 +1,21 @@
 # TopFrame
 
-An Instagram post curator that uses AI vision to pick the best photos from your uploads, then generates captions and song recommendations.
+An Instagram post curator that uses AI vision to pick the best photos from your uploads, then generates captions and song recommendations. Ships as an installable **PWA** today; a React Native app is planned.
 
 ## What it does
 
-1. Upload any number of photos
-2. Describe a mood or pick a preset
-3. AI scores and selects the best shots, avoiding near-duplicates
-4. Get three caption options (heartfelt / witty / poetic) and five song picks
+1. Add photos from your camera roll
+2. Pick a vibe (or describe one) and how many to post
+3. AI scores every shot, drops near-duplicates and picks a varied carousel in posting order
+4. Get three caption options (heartfelt / witty / poetic) and five song picks, then share straight to Instagram
+
+The first 3 curations are free (counted on the device); after that TopFrame Pro ($9.99/month) is required. The Pro sheet is UI only for now: billing isn't built, so the upgrade button is disabled and says sign-up opens soon.
 
 ## Tech stack
 
-- **Frontend** — React + Vite
-- **Backend** — Node.js + Express
-- **AI** — Claude Haiku (cloud) or Ollama `qwen2.5vl:7b` (local), switchable via a toggle in the UI
+- **Frontend** — React + Vite, installable PWA (`vite-plugin-pwa`)
+- **Backend** — Node.js + Express (deployed to Vercel as a function via `api/index.js`)
+- **AI** — Google Gemini Flash (`@google/genai`) with structured JSON output
 
 ## Setup
 
@@ -22,28 +24,82 @@ An Instagram post curator that uses AI vision to pick the best photos from your 
    npm install
    ```
 
-2. **Add your Anthropic API key** (only needed for Claude Haiku mode)
+2. **Add your Gemini API key** (get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey))
    ```bash
    cp .env.example .env
-   # edit .env and set ANTHROPIC_API_KEY
+   # edit .env and set GEMINI_API_KEY
    ```
+   The model defaults to `gemini-3.5-flash-lite` (fastest in benchmarks; free tier 15 requests/min, 500/day) and falls back to `gemini-3.6-flash` when Lite's daily quota runs out. Override with `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL`; `GEMINI_CAPTION_MODEL` overrides captions only.
 
-3. **Install Ollama** (only needed for local mode)
+   > **Enable billing on the Gemini key before real use.** A curation makes about 1 request per 30 photos plus 2 (a 230-photo roll ≈ 10), and free-tier quotas are per project, shared by every user.
 
-   Download and install the [Ollama macOS app](https://ollama.com/download/mac), then pull the model:
-   ```bash
-   ollama pull qwen2.5vl:7b
-   ```
-
-4. **Run**
+3. **Run**
    ```bash
    npm run dev
    ```
+   Starts the API (port 3001) and Vite (port 5173): the landing page is at `/`, the app at `/app/`. Vite also listens on your LAN, so you can open it on your phone at `http://<your-computer-ip>:5173`.
 
-   This starts the Express server (port 3001), Vite dev server (port 5173), and opens the Ollama app.
+## Installing on a phone
+
+The service worker only registers in a production build served over HTTPS (or `localhost`), so test installs against a deployed URL:
+
+The installed app opens straight to `/app/` (the landing page stays at `/`).
+
+- **iPhone (Safari)** — Share → *Add to Home Screen*
+- **Android (Chrome)** — menu → *Install app*
+
+`npm run build && npm run preview` lets you check the production PWA locally.
+
+## Project structure
+
+The code is split so the future React Native app can reuse everything except the UI components:
+
+```
+server/              API — plain JSON, CORS on, no cookies (works for web and native clients)
+  app.js             Express routes + validation
+  curate.js          the three Gemini steps: score a batch, select a set, write captions
+  prompts.js         prompt text
+  schemas.js         JSON schemas for Gemini structured output
+src/core/            platform-agnostic logic — no DOM; import as-is from React Native
+  useCurator.js      all app state and actions (progress, cancel, new captions)
+  curate.js          client-side pipeline: parallel scoring batches → select + captions in parallel
+  similarity.js      perceptual-hash near-duplicate detection
+  useTrial.js        free-trial counter
+  api.js             fetch-based API client
+  config.js          constants, vibes, status words, pricing
+  useStoredState.js  persisted state over the storage adapter
+src/platform/        platform adapters: *.web.js now, *.native.js later
+  photos             resize, fingerprint and encode picked images (canvas on web)
+  storage            key-value storage (localStorage on web; AsyncStorage on native)
+  share              share sheet / save photos
+  clipboard, env
+src/components/      web UI (React DOM) — gets rewritten with RN primitives
+src/landing/         marketing landing page (static HTML in /index.html + CSS + scroll script); web-only
+src/tokens.css       design tokens shared by the app and the landing page
+app/index.html       the app's HTML entry (served at /app/)
+public/examples/     sample photos for the app's welcome screen (Unsplash License, see CREDITS.md)
+public/landing/      sample camera roll + carousel for the landing page (same license, credited in CREDITS.md)
+```
+
+Vite resolves `src/platform/foo` to `foo.web.js`; React Native's Metro bundler resolves the same import to `foo.native.js`. Rule of thumb: if it touches `window`, `document`, `localStorage`, `navigator` or the DOM, it belongs in `platform/` or `components/`, never `core/`.
+
+### API
+
+The client runs the pipeline (`src/core/curate.js`) as three small, stateless requests, so no request hits serverless size or time limits and the UI can show real progress. A photo is `{ name?, mimeType, data(base64) }`.
+
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /api/score` | `{ mood, startIndex, photos[] }` (≤ 40) | `{ scores: [{ index, score }] }` |
+| `POST /api/select` | `{ mood, count, candidates: [{ index, score, photo }] }` | `{ selectedIndices }` |
+| `POST /api/captions` | `{ mood, photos[] }` | `{ captions: [{ tone, text }], songs: [{ title, artist, reason }] }` |
+
+Errors come back as `{ error }` with a user-readable message.
 
 ## Notes
 
-- Images are resized to 1024px on the longest side before upload to keep payloads small
-- Claude Haiku processes up to 40 images per batch; Ollama is capped at 3 per batch due to context window limits
-- Theme (light/dark) and provider preference are saved in `localStorage`
+- The AI sees a 640px copy of each photo (Gemini runs at low media resolution, so that's all it reads); originals stay on the device for display and sharing
+- Scoring runs in batches of 20, three at a time
+- Theme follows the system setting; the toggle overrides it and is remembered
+- Regenerate the app icons from `public/favicon.svg` with `npm run icons`
+- Product and design context for future design work: `PRODUCT.md`, `DESIGN.md`, `.impeccable/surfaces/`
+- The landing page's founder quote is a draft: rewrite it in your own words before launch (`index.html`, "Founder note")

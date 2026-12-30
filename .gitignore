@@ -31,3 +31,12 @@ npm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Design tooling working files (screenshots, mockups, scratch); the system itself
+# (.impeccable/config.json, design.json, surfaces/) is committed.
+.impeccable/review/
+.impeccable/shots/
+.impeccable/reference/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/hook.cache.json

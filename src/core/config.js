@@ -1,0 +1,65 @@
+// Shared, platform-agnostic constants. Safe to import from web or React Native.
+
+export const MAX_SELECT = 20; // Instagram carousel limit
+
+export const MOOD_PRESETS = [
+  'Golden hour',
+  'Travel',
+  'Night out',
+  'Friends',
+  'Food & drinks',
+  'Summer',
+  'Cozy',
+  'Outdoors',
+  'Minimal',
+  'Fitness',
+];
+
+export const CAPTION_TONES = [
+  { id: 'heartfelt', label: 'Heartfelt' },
+  { id: 'witty', label: 'Witty' },
+  { id: 'poetic', label: 'Poetic' },
+];
+
+// Trial + Pro (UI only until billing exists — never claim a successful payment).
+export const FREE_CURATIONS = 3;
+export const PRO_PRICE = { amount: '$9.99', period: 'month' };
+
+export const scoreLevel = (score) => (score >= 8 ? 'high' : score >= 6 ? 'mid' : 'low');
+
+// Rotating status words shown while each stage runs (the "· Transmuting…" idea).
+export const STATUS_WORDS = {
+  score: [
+    'Checking who blinked',
+    'Squinting at exposure',
+    'Finding the main-character shot',
+    'Spotting the blurry ones',
+    'Weighing the light',
+    'Judging composition',
+    'Reading the vibe',
+    'Admiring the framing',
+  ],
+  select: [
+    'Hunting duplicates',
+    'Sequencing the carousel',
+    'Narrowing it down',
+    'Finding the words',
+    'Digging through crates',
+    'Picking the soundtrack',
+    'Polishing hashtags',
+  ],
+  captions: ['Finding the words', 'Rewriting', 'Digging through crates', 'Polishing hashtags', 'Picking the soundtrack'],
+};
+
+// Honest reassurance for long runs (seconds elapsed → line).
+export const PATIENCE_LINES = [
+  [20, 'Big roll — worth the wait.'],
+  [45, 'Still going. Bigger rolls take a minute.'],
+  [90, 'Nearly there. The AI is being thorough.'],
+];
+
+export const STAGE_LABEL = {
+  score: 'Scoring photos',
+  select: 'Picking your set & writing captions',
+  captions: 'Writing new captions',
+};

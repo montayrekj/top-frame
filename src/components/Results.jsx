@@ -1,0 +1,214 @@
+import { useRef, useState } from 'react';
+import PhotoGrid from './PhotoGrid';
+import { IconCheck, IconCopy, IconDownload, IconExternal, IconMusic, IconRefresh, IconShare } from './Icons';
+import { CAPTION_TONES } from '../core/config';
+import { copyText } from '../platform/clipboard';
+import { canSharePhotos, savePhotos, sharePhotos } from '../platform/share';
+
+function useFlash() {
+  const [flash, setFlash] = useState('');
+  const timer = useRef(null);
+  const show = (msg) => {
+    setFlash(msg);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setFlash(''), 2200);
+  };
+  return [flash, show];
+}
+
+function Carousel({ picks }) {
+  const track = useRef(null);
+  const [active, setActive] = useState(0);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    setActive(Math.round(el.scrollLeft / el.clientWidth));
+  };
+  const go = (i) => {
+    const el = track.current;
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
+    setActive(i);
+  };
+  return (
+    <div className="carousel">
+      <div className="carousel-track" ref={track} onScroll={onScroll} tabIndex={0} aria-label="Your carousel, in order">
+        {picks.map((photo, i) => (
+          <figure className="slide" key={photo.id} aria-label={`Photo ${i + 1} of ${picks.length}`}>
+            <img src={photo.uri} alt={photo.name} decoding="async" />
+          </figure>
+        ))}
+      </div>
+      <ol className="pick-strip" aria-label="Jump to a photo">
+        {picks.map((photo, i) => (
+          <li key={photo.id}>
+            <button
+              className={`pick-thumb ${i === active ? 'active' : ''}`}
+              onClick={() => go(i)}
+              aria-label={`Photo ${i + 1}`}
+              aria-current={i === active ? 'true' : undefined}
+            >
+              <img src={photo.thumb || photo.uri} alt="" decoding="async" />
+              <span className="pick-badge" style={{ '--i': i + 1 }}>
+                {i + 1}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+export default function Results({ results, photos, onNewCaptions, recaptioning, onAdjust, onNewPost }) {
+  const { selectedIndices, captions, songs, scores } = results;
+  const picks = selectedIndices.map((i) => photos[i]).filter(Boolean);
+  const [tone, setTone] = useState(captions[0]?.tone ?? 'heartfelt');
+  const [busy, setBusy] = useState(false);
+  const [flash, showFlash] = useFlash();
+  const caption = captions.find((c) => c.tone === tone) ?? captions[0];
+  const shareable = canSharePhotos();
+
+  const copyCaption = async () => {
+    try {
+      await copyText(caption.text);
+      showFlash('Caption copied');
+    } catch {
+      showFlash('Couldn’t copy — select the text instead');
+    }
+  };
+
+  const share = async () => {
+    setBusy(true);
+    try {
+      // Instagram ignores shared text, so put the caption on the clipboard first.
+      await copyText(caption.text).catch(() => {});
+      const outcome = await sharePhotos(picks, caption.text);
+      if (outcome === 'shared') showFlash('Caption copied — paste it in Instagram');
+    } catch {
+      showFlash('Sharing didn’t work here. Try Save photos.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await savePhotos(picks);
+      showFlash(`${picks.length} photos saved in order`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="results" aria-labelledby="results-title">
+      <header className="results-head">
+        <h1 id="results-title" className="results-title">
+          Your top {picks.length}
+        </h1>
+        <p className="results-sub">
+          Picked from {photos.length} photos, in posting order.
+        </p>
+      </header>
+
+      <Carousel picks={picks} />
+
+      <div className="actions">
+        {shareable ? (
+          <button className="btn btn-primary" onClick={share} disabled={busy}>
+            <IconShare /> Share to Instagram
+          </button>
+        ) : (
+          <button className="btn btn-primary" onClick={save} disabled={busy}>
+            <IconDownload /> Save photos
+          </button>
+        )}
+        {shareable && (
+          <button className="btn btn-secondary" onClick={save} disabled={busy}>
+            <IconDownload /> Save
+          </button>
+        )}
+      </div>
+
+      <section className="block" aria-labelledby="caption-title">
+        <div className="block-head">
+          <h2 id="caption-title" className="block-title">
+            Caption
+          </h2>
+          <button className="btn-link" onClick={onNewCaptions} disabled={recaptioning}>
+            <IconRefresh size={16} className={recaptioning ? 'spin' : ''} />
+            {recaptioning ? 'Writing…' : 'New captions'}
+          </button>
+        </div>
+        <div className="segmented" role="tablist" aria-label="Caption tone">
+          {CAPTION_TONES.filter((t) => captions.some((c) => c.tone === t.id)).map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              id={`tab-${t.id}`}
+              aria-selected={tone === t.id}
+              aria-controls="caption-panel"
+              onClick={() => setTone(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className={`caption ${recaptioning ? 'is-stale' : ''}`} role="tabpanel" id="caption-panel" aria-labelledby={`tab-${tone}`}>
+          <p className="caption-text">{caption?.text}</p>
+          <button className="btn btn-secondary btn-sm" onClick={copyCaption}>
+            <IconCopy size={16} /> Copy caption
+          </button>
+        </div>
+      </section>
+
+      <section className="block" aria-labelledby="songs-title">
+        <h2 id="songs-title" className="block-title">
+          Songs that fit
+        </h2>
+        <ol className={`songs ${recaptioning ? 'is-stale' : ''}`}>
+          {songs.map((song) => (
+            <li key={`${song.title}-${song.artist}`} className="song">
+              <span className="song-icon">
+                <IconMusic size={18} />
+              </span>
+              <div className="song-info">
+                <p className="song-title">{song.title}</p>
+                <p className="song-artist">{song.artist}</p>
+                <p className="song-reason">{song.reason}</p>
+              </div>
+              <a
+                className="icon-btn"
+                href={`https://open.spotify.com/search/${encodeURIComponent(`${song.title} ${song.artist}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Find ${song.title} by ${song.artist} on Spotify`}
+              >
+                <IconExternal size={18} />
+              </a>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <details className="block all-photos">
+        <summary className="block-title">How every photo scored</summary>
+        <PhotoGrid photos={photos} selectedIndices={selectedIndices} scores={scores} compact />
+      </details>
+
+      <div className="results-foot">
+        <button className="btn btn-secondary" onClick={onAdjust}>
+          Change vibe or count
+        </button>
+        <button className="btn btn-quiet" onClick={onNewPost}>
+          Start a new post
+        </button>
+      </div>
+
+      <p className={`toast ${flash ? 'show' : ''}`} role="status" aria-live="polite">
+        {flash && <IconCheck size={16} />}
+        {flash}
+      </p>
+    </section>
+  );
+}

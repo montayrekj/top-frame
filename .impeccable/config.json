@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-29T22:29:47.317Z",
+        "reason": "Claude: false positive — landing CSS is imported via src/landing/main.js, so the static scan sees unstyled HTML; rendered h1 is clamp(36px–84px) vs 17px body, h2 30–54px (verified in .impeccable/review/landing/*.png)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+// API client. Uses only `fetch` + JSON, which behave the same in browsers and React Native.
+
+/**
+ * @param {{ baseUrl?: string }} options  '' on web (same origin); an absolute URL in a native app.
+ */
+export function createApiClient({ baseUrl = '' } = {}) {
+  async function post(path, body, signal) {
+    let response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new Error('Can’t reach TopFrame right now. Check your connection and try again.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 413) throw new Error('That upload was too large. Try fewer photos at a time.');
+      throw new Error(data.error || `Something went wrong (${response.status}). Try again.`);
+    }
+    return data;
+  }
+
+  return {
+    /** @returns {Promise<{ scores: {index:number, score:number}[] }>} */
+    score: ({ photos, startIndex, mood }, signal) => post('/api/score', { photos, startIndex, mood }, signal),
+    /** @returns {Promise<{ selectedIndices: number[] }>} */
+    select: ({ candidates, count, mood }, signal) => post('/api/select', { candidates, count, mood }, signal),
+    /** @returns {Promise<{ captions: object[], songs: object[] }>} */
+    captions: ({ photos, mood }, signal) => post('/api/captions', { photos, mood }, signal),
+  };
+}

@@ -1,0 +1,206 @@
+// All app state and actions, with no DOM access. A React Native screen can use this hook unchanged;
+// only the `platform/*` adapters it imports need native implementations.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createApiClient } from './api';
+import { curate, recaption } from './curate';
+import { mapLimit, withTimeout } from './async';
+import { MAX_SELECT } from './config';
+import { preparePhoto, releasePhoto } from '../platform/photos';
+import { API_BASE_URL } from '../platform/env';
+
+/**
+ * A Photo is { id, name, uri, hash, upload } — `uri` is anything an <img>/<Image> can display
+ * (a blob: URL on web, a file:// URI on native); `upload` is the small copy sent to the AI.
+ *
+ * progress: null | { stage: 'score'|'select', done, total, fraction }
+ */
+
+const PREPARE_CONCURRENCY = 4;
+const PREPARE_TIMEOUT_MS = 30_000;
+
+// Rough share of total wall time each stage takes, for a smooth overall progress bar.
+const STAGE_SPAN = { score: [0.03, 0.62], select: [0.62, 0.98] };
+
+function toProgress(p) {
+  const [from, to] = STAGE_SPAN[p.stage];
+  const within = p.total ? p.done / p.total : 0;
+  return { ...p, fraction: from + (to - from) * within };
+}
+
+export function useCurator() {
+  const api = useMemo(() => createApiClient({ baseUrl: API_BASE_URL }), []);
+
+  const [photos, setPhotos] = useState([]);
+  const [preparing, setPreparing] = useState(0); // photos still being read/resized
+  const [prepareTotal, setPrepareTotal] = useState(0); // size of the current reading run (for progress)
+  const [mood, setMood] = useState('');
+  const [targetCount, setTargetCount] = useState(10);
+  const [progress, setProgress] = useState(null);
+  const [results, setResults] = useState(null);
+  const [recaptioning, setRecaptioning] = useState(false);
+  const [error, setError] = useState('');
+  const abortRef = useRef(null);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+
+  const loading = progress !== null;
+  const maxCount = Math.max(1, Math.min(photos.length, MAX_SELECT));
+
+  useEffect(() => {
+    if (photos.length > 0) setTargetCount((prev) => Math.min(prev, maxCount));
+  }, [photos.length, maxCount]);
+
+  // A reading run is over once nothing is pending: reset the progress denominator.
+  useEffect(() => {
+    if (preparing === 0) setPrepareTotal(0);
+  }, [preparing]);
+
+  // Free object URLs when the hook unmounts.
+  useEffect(() => () => photosRef.current.forEach(releasePhoto), []);
+
+  /**
+   * @param sources platform-specific picked items (File on web, picker asset on native)
+   * Photos are read a few at a time and appear in the roll as they're ready, so a 200+ photo
+   * pick shows progress immediately instead of waiting for the slowest file.
+   */
+  const addPhotos = useCallback(async (sources) => {
+    if (!sources.length) return;
+    setError('');
+    setResults(null);
+    setPreparing((n) => n + sources.length);
+    setPrepareTotal((n) => n + sources.length);
+
+    let failed = 0;
+    let buffer = [];
+    const flush = () => {
+      if (!buffer.length) return;
+      const chunk = buffer;
+      buffer = [];
+      setPhotos((prev) => [...prev, ...chunk]);
+    };
+
+    await mapLimit(sources, PREPARE_CONCURRENCY, async (source) => {
+      try {
+        // Await first, THEN read `buffer`: `buffer.push(await …)` would bind the old array
+        // before the await and drop the photo if a flush swapped buffers meanwhile.
+        const photo = await withTimeout(preparePhoto(source), PREPARE_TIMEOUT_MS);
+        buffer.push(photo);
+      } catch {
+        failed++;
+      } finally {
+        setPreparing((n) => n - 1);
+        if (buffer.length >= 6) flush();
+      }
+    });
+    flush();
+
+    if (failed) {
+      setError(
+        `${failed} ${failed === 1 ? 'photo' : 'photos'} couldn’t be opened here and ${
+          failed === 1 ? 'was' : 'were'
+        } skipped. HEIC photos open in Safari; elsewhere, export them as JPEG.`
+      );
+    }
+  }, []);
+
+  const removePhoto = useCallback((id) => {
+    setPhotos((prev) => {
+      const gone = prev.find((p) => p.id === id);
+      if (gone) releasePhoto(gone);
+      return prev.filter((p) => p.id !== id);
+    });
+    setResults(null);
+  }, []);
+
+  const clearAll = useCallback(() => {
+    abortRef.current?.abort();
+    setPhotos((prev) => {
+      prev.forEach(releasePhoto);
+      return [];
+    });
+    setResults(null);
+    setError('');
+  }, []);
+
+  /** @returns {Promise<boolean>} true when a curation completed */
+  const analyze = useCallback(async () => {
+    if (photos.length === 0 || loading) return false;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setError('');
+    setResults(null);
+    setProgress({ stage: 'score', done: 0, total: photos.length, fraction: 0.02 });
+    try {
+      const result = await curate({
+        api,
+        photos,
+        mood,
+        count: targetCount,
+        signal: controller.signal,
+        onProgress: (p) => !controller.signal.aborted && setProgress(toProgress(p)),
+      });
+      if (controller.signal.aborted) return false;
+      setResults(result);
+      return true;
+    } catch (err) {
+      if (err?.name !== 'AbortError') setError(err.message);
+      return false;
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setProgress(null);
+    }
+  }, [api, photos, mood, targetCount, loading]);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+    setProgress(null);
+  }, []);
+
+  /** Fresh captions & songs for the current selection, without re-scoring. */
+  const newCaptions = useCallback(async () => {
+    if (!results || recaptioning) return;
+    setRecaptioning(true);
+    setError('');
+    try {
+      const { captions, songs } = await recaption({
+        api,
+        photos,
+        selectedIndices: results.selectedIndices,
+        mood,
+      });
+      setResults((r) => (r ? { ...r, captions, songs } : r));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRecaptioning(false);
+    }
+  }, [api, photos, results, mood, recaptioning]);
+
+  const startOver = useCallback(() => {
+    setResults(null);
+    setError('');
+  }, []);
+
+  return {
+    photos,
+    preparing,
+    prepareProgress: prepareTotal ? { done: prepareTotal - preparing, total: prepareTotal } : null,
+    mood,
+    setMood,
+    targetCount,
+    setTargetCount,
+    maxCount,
+    loading,
+    progress,
+    results,
+    recaptioning,
+    error,
+    addPhotos,
+    removePhoto,
+    clearAll,
+    analyze,
+    cancel,
+    newCaptions,
+    startOver,
+  };
+}

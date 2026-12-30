@@ -2,18 +2,295 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TopFrame — Instagram Post Curator</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
-      rel="stylesheet"
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TopFrame — Your best Instagram post, picked for you</title>
+    <meta
+      name="description"
+      content="Add a pile of photos. TopFrame drops the near-duplicates, picks your best shots in posting order, and writes the caption. Try 3 curations free, no download."
     />
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta property="og:title" content="TopFrame — Your best post, picked for you" />
+    <meta property="og:description" content="Drops the duplicates, picks your best shots, writes the caption. 3 free curations." />
+    <meta property="og:image" content="/landing/pick-1.webp" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <link rel="preload" href="/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" as="image" href="/landing/roll-16.webp" />
+    <script>
+      // Enable the scroll-driven edit only when motion is welcome; otherwise show the finished state.
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('js');
+    </script>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+  <body class="lp">
+    <header class="lp-nav">
+      <a class="lp-brand" href="/" aria-label="TopFrame home">
+        <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="#0B0B0C" />
+          <g fill="none" stroke="#F5F5F7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 24v-10h10M40 14h10v10M50 40v10H40M24 50H14V40" />
+          </g>
+          <rect x="23" y="23" width="18" height="18" rx="4" fill="#F5B83D" />
+        </svg>
+        TopFrame
+      </a>
+      <nav class="lp-links" aria-label="Page sections">
+        <a href="#how">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="lp-btn lp-btn-sm" href="/app/">Try it free</a>
+    </header>
+
+    <main>
+      <!-- Hero: the camera roll edits itself as you scroll -->
+      <section class="hero" data-hero aria-labelledby="hero-title">
+        <div class="hero-sticky">
+          <div class="hero-head">
+            <h1 id="hero-title">Stop scrolling your camera roll.</h1>
+            <p class="hero-sub">Watch 20 photos become a 6-photo post.</p>
+          </div>
+
+          <div class="hero-status" aria-hidden="true">
+            <p class="status-line"><span class="status-word" data-status>Reading your roll…</span></p>
+            <p class="counters">
+              <span><b data-count-total>20</b> photos</span>
+              <span><b data-count-dups>0</b> near-duplicates cut</span>
+              <span class="gold"><b data-count-picks>0</b> picked</span>
+            </p>
+          </div>
+
+          <figure class="roll-wrap">
+            <ol class="roll" data-roll aria-label="Example camera roll of 20 photos, curated down to 6">
+              <li data-kind="dup"><img src="/landing/roll-01.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="2"><img src="/landing/roll-02.webp" alt="Yellow tram on a Lisbon street" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-03.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="keep"><img src="/landing/roll-04.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="3"><img src="/landing/roll-05.webp" alt="Friends toasting over dinner" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-06.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-07.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="keep"><img src="/landing/roll-08.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-09.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="4"><img src="/landing/roll-10.webp" alt="Two friends jumping into the sea" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-11.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="5"><img src="/landing/roll-12.webp" alt="Swimmers in clear turquoise water from above" width="320" height="320" /></li>
+              <li data-kind="keep"><img src="/landing/roll-13.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-14.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-15.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="1"><img src="/landing/roll-16.webp" alt="Two friends making a heart shape against an orange sunset" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-17.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-18.webp" alt="" width="320" height="320" /></li>
+              <li data-kind="pick" data-pick="6"><img src="/landing/roll-19.webp" alt="Two friends in silhouette at golden hour" width="320" height="320" /></li>
+              <li data-kind="dup"><img src="/landing/roll-20.webp" alt="" width="320" height="320" /></li>
+            </ol>
+            <p class="roll-note">Example roll · sample photos</p>
+            <figcaption class="roll-post" data-post>
+              <p class="post-caption">“tram rides, cold drinks and one sunset we’ll talk about for years ☀️ #summerdump”</p>
+              <p class="post-song">
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></svg>
+                “Golden Hour” — JVKE
+              </p>
+            </figcaption>
+          </figure>
+          <div class="hero-cta">
+            <a class="lp-btn lp-btn-lg" href="/app/">Try it free</a>
+            <p>3 free curations · no download · no account</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- The problem -->
+      <section class="lp-section problem" aria-labelledby="problem-title">
+        <h2 id="problem-title">The hard part of posting isn’t taking the photos.</h2>
+        <div class="burst" aria-label="Four near-identical sunset photos from one burst">
+          <img src="/landing/roll-14.webp" alt="" width="320" height="320" loading="lazy" />
+          <img src="/landing/roll-15.webp" alt="" width="320" height="320" loading="lazy" />
+          <img src="/landing/roll-16.webp" alt="" width="320" height="320" loading="lazy" />
+          <img src="/landing/roll-17.webp" alt="" width="320" height="320" loading="lazy" />
+          <span>Same sunset, four times. Which one?</span>
+        </div>
+        <div class="problem-rows">
+          <p><b>You come home with hundreds.</b> Fourteen of them are the same sunset, a millimetre apart.</p>
+          <p><b>Choosing ten turns into homework.</b> Swipe, compare, swipe back, give up, post nothing.</p>
+          <p><b>Then the caption box stares back.</b> And the song. And the order.</p>
+        </div>
+      </section>
+
+      <!-- How it works -->
+      <section class="lp-section how" id="how" aria-labelledby="how-title">
+        <h2 id="how-title">From camera roll to carousel in three taps.</h2>
+        <ol class="steps">
+          <li class="step">
+            <div class="step-ui ui-tray" aria-hidden="true">
+              <span style="background-image:url(/landing/roll-04.webp)"></span>
+              <span style="background-image:url(/landing/roll-13.webp)"></span>
+              <span style="background-image:url(/landing/roll-08.webp)"></span>
+              <span class="more">+81</span>
+            </div>
+            <h3>Add your photos</h3>
+            <p>The whole trip, the whole night out. Bursts and blurry ones included.</p>
+          </li>
+          <li class="step">
+            <div class="step-ui ui-chips" aria-hidden="true">
+              <span class="on">Golden hour</span><span>Travel</span><span>Night out</span><span>Friends</span>
+            </div>
+            <h3>Pick a vibe</h3>
+            <p>Tap a mood or describe it in your own words, then choose how many to post.</p>
+          </li>
+          <li class="step">
+            <div class="step-ui ui-payoff" aria-hidden="true">
+              <span class="pk" style="background-image:url(/landing/roll-16.webp)"><b>1</b></span>
+              <span class="pk" style="background-image:url(/landing/roll-02.webp)"><b>2</b></span>
+              <span class="pk" style="background-image:url(/landing/roll-05.webp)"><b>3</b></span>
+              <span class="cap">“tram rides, cold drinks and one sunset…”</span>
+            </div>
+            <h3>Get your post</h3>
+            <p>Your best shots in posting order, three captions to choose from, and songs that fit.</p>
+          </li>
+        </ol>
+      </section>
+
+      <!-- What you get -->
+      <section class="lp-section result" aria-labelledby="result-title">
+        <h2 id="result-title">Everything you need to hit post.</h2>
+        <div class="result-grid">
+          <ol class="carousel" aria-label="Example carousel, in posting order">
+            <li><img src="/landing/pick-1.webp" alt="Two friends making a heart shape against an orange sunset" width="600" height="750" loading="lazy" /><span class="badge">1</span></li>
+            <li><img src="/landing/pick-2.webp" alt="Yellow tram on a Lisbon street" width="600" height="750" loading="lazy" /><span class="badge">2</span></li>
+            <li><img src="/landing/pick-3.webp" alt="Friends toasting over dinner" width="600" height="750" loading="lazy" /><span class="badge">3</span></li>
+            <li><img src="/landing/pick-4.webp" alt="Two friends jumping into the sea" width="600" height="750" loading="lazy" /><span class="badge">4</span></li>
+            <li><img src="/landing/pick-5.webp" alt="Swimmers in clear turquoise water from above" width="600" height="750" loading="lazy" /><span class="badge">5</span></li>
+            <li><img src="/landing/pick-6.webp" alt="Two friends in silhouette at golden hour" width="600" height="750" loading="lazy" /><span class="badge">6</span></li>
+          </ol>
+          <div class="result-copy">
+            <div class="caption-demo" data-caption-demo>
+              <div class="tabs" role="tablist" aria-label="Caption tone">
+                <button role="tab" id="tone-heartfelt" aria-selected="true" aria-controls="caption-panel" data-tone="heartfelt">Heartfelt</button>
+                <button role="tab" id="tone-witty" aria-selected="false" aria-controls="caption-panel" data-tone="witty" tabindex="-1">Witty</button>
+                <button role="tab" id="tone-poetic" aria-selected="false" aria-controls="caption-panel" data-tone="poetic" tabindex="-1">Poetic</button>
+              </div>
+              <p class="caption-text" id="caption-panel" role="tabpanel" aria-labelledby="tone-heartfelt" aria-live="polite">
+                Some summers you photograph. Some you just live. This one was both. 🌅 #summerdump #goldenhour #withfriends
+              </p>
+            </div>
+            <ul class="gets">
+              <li><b>Your carousel, in order.</b> Up to 20 photos, sequenced so the post tells a story.</li>
+              <li><b>Three captions.</b> Heartfelt, witty and poetic, hashtags included. Copy with one tap.</li>
+              <li><b>Five songs that fit.</b> Open any of them straight in Spotify.</li>
+              <li><b>Share straight to Instagram</b> from your phone, or save the photos in order.</li>
+            </ul>
+            <p class="example-note">Example result · sample photos</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Why TopFrame -->
+      <section class="lp-section why" aria-labelledby="why-title">
+        <h2 id="why-title">Why TopFrame.</h2>
+        <dl class="why-list">
+          <div>
+            <dt>It kills the duplicates.</dt>
+            <dd>Burst shots and near-identical frames collapse to the single best one, so your carousel never repeats itself.</dd>
+          </div>
+          <div>
+            <dt>The whole post in one go.</dt>
+            <dd>Photos, order, caption and song come out together. No second app for captions.</dd>
+          </div>
+          <div>
+            <dt>Nothing to download.</dt>
+            <dd>It runs in your phone’s browser. Add it to your Home Screen and it opens like an app.</dd>
+          </div>
+          <div>
+            <dt>A fair price.</dt>
+            <dd>Your first three curations are free, with every feature. Pro is $9.99 a month when you want more.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Pricing -->
+      <section class="lp-section pricing" id="pricing" aria-labelledby="pricing-title">
+        <h2 id="pricing-title">Start free. Upgrade when you’re hooked.</h2>
+        <div class="plans">
+          <article class="plan">
+            <h3>Free</h3>
+            <p class="price"><span class="amount">$0</span></p>
+            <ul>
+              <li>3 curations</li>
+              <li>Every feature included</li>
+              <li>No account, no card</li>
+            </ul>
+            <a class="lp-btn lp-btn-block" href="/app/">Start free</a>
+          </article>
+          <article class="plan plan-pro">
+            <h3>Pro <span class="chip">Sign-up opens soon</span></h3>
+            <p class="price"><span class="amount">$9.99</span><span class="per"> / month</span></p>
+            <ul>
+              <li>Unlimited curations</li>
+              <li>Every vibe, caption style and song pick</li>
+              <li>Fresh captions whenever you want them</li>
+            </ul>
+            <a class="lp-btn lp-btn-ghost lp-btn-block" href="/app/">Try free first</a>
+          </article>
+        </div>
+      </section>
+
+      <!-- Founder note — DRAFT: the owner should edit this into their own words before launch. -->
+      <section class="lp-section founder" aria-label="A note from the maker">
+        <blockquote>
+          <p>
+            “I kept coming home from trips with hundreds of photos and posting none of them, because choosing felt like
+            homework. TopFrame is the editor I wanted: it does the choosing, so you get to do the posting.”
+          </p>
+          <footer>King, maker of TopFrame</footer>
+        </blockquote>
+      </section>
+
+      <!-- FAQ -->
+      <section class="lp-section faq" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Questions.</h2>
+        <details>
+          <summary>Do I need to download an app?</summary>
+          <p>No. TopFrame runs in your phone’s browser. On iPhone, tap Share then “Add to Home Screen”; on Android, choose “Install app”. It opens like any other app.</p>
+        </details>
+        <details>
+          <summary>What happens to my photos?</summary>
+          <p>Your phone makes a small, resized copy of each photo and sends it to TopFrame, which asks Google’s Gemini AI to judge them. TopFrame doesn’t store your photos, and your full-size originals stay on your phone.</p>
+        </details>
+        <details>
+          <summary>Does TopFrame post for me?</summary>
+          <p>No. You get the photos in order, the captions and the song picks, then share to Instagram yourself. Nothing is posted without you.</p>
+        </details>
+        <details>
+          <summary>How many photos can I add?</summary>
+          <p>Anything from a handful to a couple of hundred. The more you add, the more TopFrame has to choose from. Each post can have up to 20 photos, Instagram’s carousel limit, and you choose how many.</p>
+        </details>
+        <details>
+          <summary>How much does it cost?</summary>
+          <p>Your first 3 curations are free with every feature. After that, TopFrame Pro is $9.99 a month. Pro sign-up opens soon.</p>
+        </details>
+        <details>
+          <summary>Is TopFrame part of Instagram?</summary>
+          <p>No. TopFrame is an independent tool and isn’t affiliated with Instagram or Meta.</p>
+        </details>
+      </section>
+
+      <section class="lp-section closer" aria-labelledby="closer-title">
+        <h2 id="closer-title">Your best post is already in your camera roll.</h2>
+        <a class="lp-btn lp-btn-lg" href="/app/">Try it free</a>
+        <p class="closer-note">3 free curations · no download · no account</p>
+      </section>
+    </main>
+
+    <footer class="lp-footer">
+      <p>© 2026 TopFrame. Not affiliated with Instagram or Meta.</p>
+      <p>Example photos from Unsplash, used under the Unsplash License.</p>
+    </footer>
+
+    <div class="lp-dock">
+      <a class="lp-btn lp-btn-block lp-btn-lg" href="/app/">Try it free</a>
+      <p>3 free curations · no download</p>
+    </div>
+
+    <script type="module" src="/src/landing/main.js"></script>
   </body>
 </html>
