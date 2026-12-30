@@ -22,28 +22,55 @@ async function heicToJpeg(file) {
 }
 
 // ---------- Worker pool ----------
+// Safety first: if a worker fails to load, errors, or goes quiet (e.g. iPadOS killing it for memory),
+// the pool is shut down for the session and every photo falls back to the main thread. A photo must
+// never wait on a worker that will not answer.
 const canUseWorkers =
   typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function';
+const isAppleMobile =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const WORKER_JOB_TIMEOUT_MS = 12000;
 let pool = null;
+let poolBroken = false;
 let seq = 0;
-const pending = new Map();
+const pending = new Map(); // id -> { resolve, reject, timer }
+
+function breakPool(reason) {
+  if (poolBroken) return;
+  poolBroken = true;
+  pool?.forEach((w) => w.terminate());
+  pool = null;
+  for (const [id, job] of pending) {
+    clearTimeout(job.timer);
+    job.reject(new Error(reason));
+    pending.delete(id);
+  }
+}
 
 function getPool() {
-  if (pool || !canUseWorkers) return pool;
+  if (pool || poolBroken || !canUseWorkers) return pool;
   try {
-    const size = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+    // iPhone/iPad have tight memory limits for full-size decodes: keep fewer in flight there.
+    const size = isAppleMobile ? 2 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
     pool = Array.from({ length: size }, () => {
       const w = new Worker(new URL('./photoWorker.web.js', import.meta.url), { type: 'module' });
       w.onmessage = ({ data }) => {
         const job = pending.get(data.id);
         if (!job) return;
         pending.delete(data.id);
+        clearTimeout(job.timer);
         data.ok ? job.resolve(data.result) : job.reject(new Error(data.error));
       };
+      w.onerror = (e) => {
+        e?.preventDefault?.();
+        breakPool('Photo worker failed');
+      };
+      w.onmessageerror = () => breakPool('Photo worker message failed');
       return w;
     });
   } catch {
-    pool = null;
+    breakPool('Photo workers unavailable');
   }
   return pool;
 }
@@ -53,8 +80,15 @@ function analyseInWorker(blob) {
   if (!workers) return null;
   const id = ++seq;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    workers[id % workers.length].postMessage({ id, blob });
+    const timer = setTimeout(() => breakPool('Photo worker stopped responding'), WORKER_JOB_TIMEOUT_MS);
+    pending.set(id, { resolve, reject, timer });
+    try {
+      workers[id % workers.length].postMessage({ id, blob });
+    } catch (err) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(err);
+    }
   });
 }
 
