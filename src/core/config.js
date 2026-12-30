@@ -1,6 +1,7 @@
 // Shared, platform-agnostic constants. Safe to import from web or React Native.
 
-export const MAX_SELECT = 20; // Instagram carousel limit
+export const MAX_SELECT = 50; // up to 50 for SCRL-style layouts / splitting across posts
+export const INSTAGRAM_CAROUSEL_MAX = 20; // Instagram's own per-post limit
 
 export const MOOD_PRESETS = [
   'Golden hour',

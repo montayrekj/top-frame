@@ -14,7 +14,7 @@ Everyday posters: people with a camera roll full of shots from a trip, a night o
 
 ## Product Purpose
 
-TopFrame turns a pile of photos into a ready-to-post Instagram carousel: it scores every photo, removes near-duplicates and burst shots, picks the best set (up to 20, Instagram's carousel limit) in a sensible order, and writes three caption options (heartfelt, witty, poetic) plus five song suggestions that fit the vibe.
+TopFrame turns a pile of photos into a ready-to-post Instagram carousel: it scores every photo, removes near-duplicates and burst shots, picks the best set (up to 20 for one Instagram carousel, or up to 50 for SCRL-style layouts and multi-post dumps) in a sensible order, and writes three caption options (heartfelt, witty, poetic) plus five song suggestions that fit the vibe.
 
 Success: a user goes from "I have 80 photos" to "posted" in minutes and feels the result is better than what they'd have picked themselves.
 

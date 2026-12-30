@@ -17,14 +17,18 @@ const sharpOf = (p) => (Number.isFinite(p?.sharpness) ? p.sharpness : -1);
 
 /**
  * @param {{ hash?: string, colors?: number[], sharpness?: number }[]} photos
- * @param {{ includeBlurry?: boolean }} [options]
- * @returns {{ send: number[], similar: number[], blurry: number[], groupOf: number[] }}
+ * @param {{ includeBlurry?: boolean, prefer?: Iterable<number> }} [options]
+ *   prefer — indices the user chose to represent their look-alike group (beats "sharpest"), and
+ *   never set aside as blurry
+ * @returns {{ send: number[], similar: number[], blurry: number[], groupOf: number[], groups: number[][] }}
  *   send — indices to send to the AI (one per look-alike group, minus set-aside blurry ones)
  *   similar — indices skipped because a sharper look-alike represents them
  *   blurry — indices set aside as clearly blurry (empty when includeBlurry)
  *   groupOf — for each photo, the index of its group's representative
+ *   groups — each look-alike group's indices, representative first, then roll order
  */
-export function cullRoll(photos, { includeBlurry = false } = {}) {
+export function cullRoll(photos, { includeBlurry = false, prefer = [] } = {}) {
+  const preferred = new Set(prefer);
   const leaders = []; // first photo of each group (compared against, so groups don't chain)
   const members = []; // members[g] = indices in group g
   const groupOf = new Array(photos.length);
@@ -39,15 +43,16 @@ export function cullRoll(photos, { includeBlurry = false } = {}) {
     }
   });
 
-  const reps = members.map((group) =>
-    group.reduce((best, i) => (sharpOf(photos[i]) > sharpOf(photos[best]) ? i : best), group[0])
-  );
+  const reps = members.map((group) => {
+    const pool = group.some((i) => preferred.has(i)) ? group.filter((i) => preferred.has(i)) : group;
+    return pool.reduce((best, i) => (sharpOf(photos[i]) > sharpOf(photos[best]) ? i : best), pool[0]);
+  });
   members.forEach((group, g) => group.forEach((i) => (groupOf[i] = reps[g])));
   const similar = members.flatMap((group, g) => group.filter((i) => i !== reps[g]));
 
   let blurry = [];
   if (!includeBlurry && reps.length >= MIN_ROLL_FOR_BLUR) {
-    const judged = reps.filter((i) => Number.isFinite(photos[i].sharpness));
+    const judged = reps.filter((i) => Number.isFinite(photos[i].sharpness) && !preferred.has(i));
     if (judged.length >= MIN_ROLL_FOR_BLUR) {
       const sorted = judged.map((i) => photos[i].sharpness).sort((a, b) => a - b);
       const median = sorted[sorted.length >> 1];
@@ -60,5 +65,6 @@ export function cullRoll(photos, { includeBlurry = false } = {}) {
     }
   }
   const blurrySet = new Set(blurry);
-  return { send: reps.filter((i) => !blurrySet.has(i)), similar, blurry, groupOf };
+  const groups = members.map((group, g) => [reps[g], ...group.filter((i) => i !== reps[g])]);
+  return { send: reps.filter((i) => !blurrySet.has(i)), similar, blurry, groupOf, groups };
 }

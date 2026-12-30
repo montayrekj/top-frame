@@ -31,6 +31,9 @@ const isAppleMobile =
   typeof navigator !== 'undefined' &&
   (/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 const WORKER_JOB_TIMEOUT_MS = 12000;
+
+/** How many photos to read at once. iPhone/iPad Safari has tight canvas/decode memory limits. */
+export const prepareConcurrency = isAppleMobile ? 2 : 4;
 let pool = null;
 let poolBroken = false;
 let seq = 0;
@@ -166,6 +169,10 @@ export async function preparePhoto(file) {
     colors: result.colors,
     sharpness: result.sharpness,
     upload: { name, mimeType: 'image/jpeg', data: await blobToBase64(result.uploadBlob) },
+    // 384px copy: lets a 50-photo pick send all its candidates in one selection request
+    uploadLite: result.liteBlob
+      ? { name, mimeType: 'image/jpeg', data: await blobToBase64(result.liteBlob) }
+      : undefined,
   };
 }
 

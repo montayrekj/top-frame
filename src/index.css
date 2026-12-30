@@ -39,7 +39,8 @@ img {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -111,7 +112,7 @@ a {
   width: 100%;
   max-width: calc(var(--col) + var(--gutter) * 2);
   margin-inline: auto;
-  padding: 20px var(--gutter) calc(var(--dock-h) + env(safe-area-inset-bottom) + 24px);
+  padding: 20px var(--gutter) calc(var(--dock-real, calc(var(--dock-h) + env(safe-area-inset-bottom))) + 24px);
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -921,6 +922,34 @@ a {
   background: rgba(150, 40, 20, 0.7);
 }
 
+.similar-tag.is-best {
+  color: #1a1407;
+  background: var(--gold);
+}
+
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px);
+  color: #f5f5f7;
+  font-size: 15px;
+}
+
+.preview-bar p {
+  flex: 1 1 220px;
+}
+
+.preview-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+  font-weight: 600;
+}
+
 .switch-row {
   display: inline-flex;
   align-items: center;
@@ -1275,9 +1304,35 @@ a {
   opacity: 1;
 }
 
-.dock-alert {
-  background: color-mix(in srgb, var(--danger) 14%, var(--bg));
+.alert.dock-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-right: 6px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg)); /* opaque: content scrolls under the dock */
   margin-bottom: 10px;
+}
+
+.dock-alert p {
+  flex: 1;
+  min-width: 0;
+}
+
+.alert-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0 -6px;
+  border-radius: 999px;
+  color: inherit;
+  opacity: 0.75;
+}
+
+.alert-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .alert {

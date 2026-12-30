@@ -11,8 +11,8 @@ import express from 'express';
 import cors from 'cors';
 import { scoreBatch, selectDiverse, writeCaptions, friendlyError } from './curate.js';
 
-export const MAX_SELECT = 20; // Instagram carousel limit
-const MAX_PHOTOS_PER_REQUEST = 40;
+export const MAX_SELECT = 50; // matches the app (Instagram itself allows 20 per post)
+const MAX_PHOTOS_PER_REQUEST = 80; // select may see ~65 small candidates for a 50-photo pick
 
 const app = express();
 app.use(cors());

@@ -7,7 +7,7 @@ import Results from './components/Results';
 import ProgressSheet from './components/ProgressSheet';
 import ProSheet from './components/ProSheet';
 import PrivacyNote from './components/PrivacyNote';
-import { IconArrowRight, IconCrown, IconMoon, IconPhotos, IconPlus, IconSun } from './components/Icons';
+import { IconArrowRight, IconClose, IconCrown, IconMoon, IconPhotos, IconPlus, IconSun } from './components/Icons';
 import { useCurator } from './core/useCurator';
 import { useTrial } from './core/useTrial';
 import { useStoredState } from './core/useStoredState';
@@ -41,6 +41,8 @@ export default function App() {
     setNote,
     includeBlurry,
     setIncludeBlurry,
+    preferredIds,
+    preferPhoto,
     targetCount,
     setTargetCount,
     maxCount,
@@ -49,6 +51,7 @@ export default function App() {
     results,
     recaptioning,
     error,
+    dismissError,
     addPhotos,
     removePhoto,
     clearAll,
@@ -141,15 +144,65 @@ export default function App() {
 
   const hasPhotos = photos.length > 0;
   // The same on-device cull the pipeline runs, previewed: what the AI will (and won't) see.
-  const cull = useMemo(() => (photos.length ? cullRoll(photos, { includeBlurry }) : null), [photos, includeBlurry]);
-  const blurryAll = useMemo(() => (photos.length ? cullRoll(photos).blurry : []), [photos]);
+  const prefer = useMemo(
+    () => photos.flatMap((p, i) => (preferredIds.has(p.id) ? [i] : [])),
+    [photos, preferredIds]
+  );
+  const cull = useMemo(
+    () => (photos.length ? cullRoll(photos, { includeBlurry, prefer }) : null),
+    [photos, includeBlurry, prefer]
+  );
+  const blurryAll = useMemo(() => (photos.length ? cullRoll(photos, { prefer }).blurry : []), [photos, prefer]);
+
+  // Look-alikes sit together in the roll (where the group first appears), the shot being sent first.
+  const lookalikes = useMemo(() => {
+    const byIndex = new Map();
+    cull?.groups.forEach((group) => {
+      if (group.length > 1) group.forEach((i) => byIndex.set(i, { group, isRep: i === group[0] }));
+    });
+    return byIndex;
+  }, [cull]);
+  const gridOrder = useMemo(() => {
+    if (!cull) return undefined;
+    const groupOfIndex = new Map();
+    cull.groups.forEach((group) => group.forEach((i) => groupOfIndex.set(i, group)));
+    const placed = new Set();
+    const order = [];
+    photos.forEach((_, i) => {
+      const group = groupOfIndex.get(i) ?? [i];
+      if (placed.has(group)) return;
+      placed.add(group);
+      order.push(...group);
+    });
+    return order;
+  }, [cull, photos]);
   const tags = useMemo(() => {
     const t = new Map();
-    cull?.similar.forEach((i) => t.set(i, 'Similar'));
+    lookalikes.forEach(({ group, isRep }, i) => t.set(i, isRep ? `Best of ${group.length}` : 'Similar'));
     if (!includeBlurry) blurryAll.forEach((i) => t.set(i, 'Blurry'));
     return t;
-  }, [cull, blurryAll, includeBlurry]);
+  }, [lookalikes, blurryAll, includeBlurry]);
+  const preferIndex = useCallback(
+    (idx) => {
+      const group = lookalikes.get(idx)?.group ?? [idx];
+      preferPhoto(photos[idx].id, group.map((i) => photos[i].id));
+    },
+    [lookalikes, photos, preferPhoto]
+  );
   const screen = results ? 'results' : hasPhotos || preparing ? 'setup' : 'welcome';
+
+  // The page reserves room for the floating dock at its REAL height (it grows when an alert shows),
+  // so nothing ever hides behind it.
+  const dockRef = useRef(null);
+  useEffect(() => {
+    const el = dockRef.current;
+    const root = document.documentElement;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => root.style.setProperty('--dock-real', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [screen]); // the dock mounts/unmounts with the screen
+
 
   return (
     <div className={`app screen-${screen}`} {...dropHandlers}>
@@ -237,7 +290,8 @@ export default function App() {
                         ]
                           .filter(Boolean)
                           .join(' and ')}{' '}
-                        set aside on your phone. TopFrame only sends the sharpest of each moment:{' '}
+                        set aside on your phone. TopFrame sends one shot of each moment (the sharpest, or the one you tap to
+                        choose):{' '}
                         <b>
                           {cull.send.length} of {photos.length}
                         </b>
@@ -263,6 +317,9 @@ export default function App() {
                 photos={photos}
                 onRemove={removePhoto}
                 tags={tags}
+                displayOrder={gridOrder}
+                lookalikes={lookalikes}
+                onPrefer={preferIndex}
                 onAdd={choosePhotos}
                 pending={preparing}
               />
@@ -301,11 +358,14 @@ export default function App() {
       </main>
 
       {screen !== 'results' && (
-        <div className="dock">
+        <div className="dock" ref={dockRef}>
           {error && (
-            <p className="alert dock-alert" role="alert">
-              {error}
-            </p>
+            <div className="alert dock-alert" role="alert">
+              <p>{error}</p>
+              <button className="alert-close" onClick={dismissError} aria-label="Dismiss">
+                <IconClose size={16} />
+              </button>
+            </div>
           )}
           {screen === 'welcome' ? (
             <button className="btn btn-primary btn-block btn-lg" onClick={choosePhotos}>

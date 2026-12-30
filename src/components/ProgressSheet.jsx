@@ -111,7 +111,7 @@ export default function ProgressSheet({ progress, photos, onCancel }) {
         : `Looking at ${progress?.total ?? photos.length} photos`
       : progress?.done >= 1
         ? 'Almost there'
-        : `Choosing from your top ${shortlist.length || 'shots'} and writing captions`;
+        : `Choosing from your top ${progress?.poolSize || shortlist.length || 'shots'} and writing captions`;
 
   const patience = [...PATIENCE_LINES].reverse().find(([after]) => secs >= after)?.[1];
 

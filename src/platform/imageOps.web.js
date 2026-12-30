@@ -14,6 +14,9 @@ const UPLOAD_STEPS = [
 ];
 export const THUMB_MAX_DIM = 360;
 export const THUMB_QUALITY = 0.72;
+// Smaller AI copy, used only when a large pick (20+) sends many candidates in one selection request.
+export const LITE_MAX_DIM = 384;
+export const LITE_QUALITY = 0.72;
 
 export function makeCanvas(width, height) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
@@ -21,6 +24,14 @@ export function makeCanvas(width, height) {
   c.width = width;
   c.height = height;
   return c;
+}
+
+/** Free a canvas's pixel memory now. iOS Safari caps total canvas memory and frees it lazily,
+ *  so a 200-photo pick can otherwise run out and fail random photos. */
+export function releaseCanvas(canvas) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 export function drawScaled(source, width, height, maxDim) {
@@ -44,7 +55,9 @@ function readPixels(source, sx, sy, sw, sh, w, h) {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, w, h);
-  return ctx.getImageData(0, 0, w, h).data;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  releaseCanvas(c);
+  return data;
 }
 
 /** 64-bit difference hash (9×8 grey, compare horizontal neighbours), as 16 hex chars. */
@@ -142,8 +155,10 @@ export function sharpness(source) {
 async function encodeUpload(upload) {
   let blob;
   for (const [dim, quality] of UPLOAD_STEPS) {
-    const canvas = dim >= Math.max(upload.width, upload.height) ? upload : drawScaled(upload, upload.width, upload.height, dim);
+    const own = dim < Math.max(upload.width, upload.height);
+    const canvas = own ? drawScaled(upload, upload.width, upload.height, dim) : upload;
     blob = await toJpegBlob(canvas, quality); // re-encoding drops EXIF (GPS, camera data)
+    if (own) releaseCanvas(canvas);
     if (blob.size <= UPLOAD_TARGET_BYTES) break;
   }
   return blob;
@@ -152,15 +167,25 @@ async function encodeUpload(upload) {
 /** Everything we derive from one decoded image (ImageBitmap or <img>). */
 export async function analyse(source, width, height) {
   const upload = drawScaled(source, width, height, UPLOAD_MAX_DIM);
-  const thumbBlob = await toJpegBlob(drawScaled(upload, upload.width, upload.height, THUMB_MAX_DIM), THUMB_QUALITY);
-  const uploadBlob = await encodeUpload(upload);
-  return {
-    width,
-    height,
-    thumbBlob,
-    uploadBlob,
-    hash: differenceHash(upload),
-    colors: colorThumb(upload),
-    sharpness: sharpness(upload),
-  };
+  try {
+    const thumb = drawScaled(upload, upload.width, upload.height, THUMB_MAX_DIM);
+    const thumbBlob = await toJpegBlob(thumb, THUMB_QUALITY);
+    releaseCanvas(thumb);
+    const uploadBlob = await encodeUpload(upload);
+    const lite = drawScaled(upload, upload.width, upload.height, LITE_MAX_DIM);
+    const liteBlob = await toJpegBlob(lite, LITE_QUALITY);
+    releaseCanvas(lite);
+    return {
+      width,
+      height,
+      thumbBlob,
+      uploadBlob,
+      liteBlob,
+      hash: differenceHash(upload),
+      colors: colorThumb(upload),
+      sharpness: sharpness(upload),
+    };
+  } finally {
+    releaseCanvas(upload);
+  }
 }

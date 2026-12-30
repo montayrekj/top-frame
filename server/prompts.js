@@ -36,7 +36,7 @@ STRICT RULES — you must follow all of these:
 4. REJECT any candidate whose main subject is blurry — motion blur, camera shake, missed focus — even if its score is high. Look closely: scores came from a low-resolution pass that can miss blur. A sharp subject against an intentionally blurred background is fine.
 5. Within those constraints, prefer higher-scored candidates.
 6. The FIRST photo is the cover that people see in their feed: make it the sharpest, most striking image of the set.
-7. Return ${targetCount} indices, or fewer if there aren't enough sharp, distinct photos.
+7. Return EXACTLY ${targetCount} indices (the user chose this number). Only return fewer if fewer than ${targetCount} candidates are acceptable at all.
 
 Return a JSON array of the chosen original_index values, in the order they should appear in the carousel.`;
 }

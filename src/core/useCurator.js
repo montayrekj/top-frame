@@ -5,7 +5,7 @@ import { createApiClient } from './api';
 import { curate, recaption } from './curate';
 import { mapLimit, withTimeout } from './async';
 import { MAX_SELECT } from './config';
-import { preparePhoto, releasePhoto } from '../platform/photos';
+import { preparePhoto, releasePhoto, prepareConcurrency } from '../platform/photos';
 import { API_BASE_URL } from '../platform/env';
 
 /**
@@ -15,7 +15,7 @@ import { API_BASE_URL } from '../platform/env';
  * progress: null | { stage: 'score'|'select', done, total, fraction }
  */
 
-const PREPARE_CONCURRENCY = 4;
+const PREPARE_CONCURRENCY = prepareConcurrency ?? 4;
 const PREPARE_TIMEOUT_MS = 30_000;
 
 // Rough share of total wall time each stage takes, for a smooth overall progress bar.
@@ -36,7 +36,10 @@ export function useCurator() {
   const [mood, setMood] = useState(''); // preset vibe
   const [note, setNote] = useState(''); // the user's own words: a vibe, a story or a caption they've started
   const [includeBlurry, setIncludeBlurry] = useState(false); // undo for the local blur set-aside
-  const [targetCount, setTargetCount] = useState(10);
+  const [preferredIds, setPreferredIds] = useState(() => new Set()); // the user's pick within look-alike groups
+  // The count the user asked for. Shown and used capped to the roll size, but never lowered by it:
+  // adding photos in batches must not leave the count stuck at the size of the first batch.
+  const [wantedCount, setTargetCount] = useState(10);
   const [progress, setProgress] = useState(null);
   const [results, setResults] = useState(null);
   const [recaptioning, setRecaptioning] = useState(false);
@@ -47,10 +50,8 @@ export function useCurator() {
 
   const loading = progress !== null;
   const maxCount = Math.max(1, Math.min(photos.length, MAX_SELECT));
+  const targetCount = Math.min(wantedCount, maxCount);
 
-  useEffect(() => {
-    if (photos.length > 0) setTargetCount((prev) => Math.min(prev, maxCount));
-  }, [photos.length, maxCount]);
 
   // A reading run is over once nothing is pending: reset the progress denominator.
   useEffect(() => {
@@ -72,7 +73,7 @@ export function useCurator() {
     setPreparing((n) => n + sources.length);
     setPrepareTotal((n) => n + sources.length);
 
-    let failed = 0;
+    const failed = [];
     let buffer = [];
     const flush = () => {
       if (!buffer.length) return;
@@ -87,20 +88,36 @@ export function useCurator() {
         // before the await and drop the photo if a flush swapped buffers meanwhile.
         const photo = await withTimeout(preparePhoto(source), PREPARE_TIMEOUT_MS);
         buffer.push(photo);
-      } catch {
-        failed++;
-      } finally {
         setPreparing((n) => n - 1);
+      } catch {
+        failed.push(source); // retried below, once the rush is over
+      } finally {
         if (buffer.length >= 6) flush();
       }
     });
     flush();
 
-    if (failed) {
+    // Second chance, one at a time: most failures on big picks are a device briefly running out of
+    // memory, and a quiet retry succeeds.
+    const skipped = [];
+    for (const source of failed) {
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        const photo = await withTimeout(preparePhoto(source), PREPARE_TIMEOUT_MS);
+        setPhotos((prev) => [...prev, photo]);
+      } catch {
+        skipped.push(source?.name || source?.fileName || 'a photo');
+      } finally {
+        setPreparing((n) => n - 1);
+      }
+    }
+
+    if (skipped.length) {
+      const names = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
       setError(
-        `${failed} ${failed === 1 ? 'photo' : 'photos'} couldn’t be opened here and ${
-          failed === 1 ? 'was' : 'were'
-        } skipped. HEIC photos open in Safari; elsewhere, export them as JPEG.`
+        `${skipped.length} ${skipped.length === 1 ? 'photo' : 'photos'} couldn’t be read and ${
+          skipped.length === 1 ? 'was' : 'were'
+        } skipped (${names}). Try adding ${skipped.length === 1 ? 'it' : 'them'} again on ${skipped.length === 1 ? 'its' : 'their'} own.`
       );
     }
   }, []);
@@ -142,6 +159,7 @@ export function useCurator() {
         mood,
         note: note.trim(),
         includeBlurry,
+        prefer: photos.flatMap((p, i) => (preferredIds.has(p.id) ? [i] : [])),
         count: targetCount,
         signal: controller.signal,
         onProgress: (p) => !ended && !controller.signal.aborted && setProgress(toProgress(p)),
@@ -158,7 +176,16 @@ export function useCurator() {
       if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }
-  }, [api, photos, mood, note, includeBlurry, targetCount, loading]);
+  }, [api, photos, mood, note, includeBlurry, preferredIds, targetCount, loading]);
+
+  /** Make `id` the shot sent for its look-alike group (`groupIds`: every photo in that group). */
+  const preferPhoto = useCallback((id, groupIds = []) => {
+    setPreferredIds((prev) => {
+      const next = new Set([...prev].filter((p) => !groupIds.includes(p)));
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -201,6 +228,8 @@ export function useCurator() {
     setNote,
     includeBlurry,
     setIncludeBlurry,
+    preferredIds,
+    preferPhoto,
     targetCount,
     setTargetCount,
     maxCount,
@@ -209,6 +238,7 @@ export function useCurator() {
     results,
     recaptioning,
     error,
+    dismissError: () => setError(''),
     addPhotos,
     removePhoto,
     clearAll,

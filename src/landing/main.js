@@ -33,10 +33,12 @@ function setPicked(tile, on) {
   }
 }
 
-// Phones show bigger tiles while the edit runs, then compact the roll to make room for the
-// caption card. View Transitions animate the reflow where supported.
+// Phones and portrait tablets show bigger tiles while the edit runs, then compact the roll to make
+// room for the caption card. View Transitions animate the reflow, but only when the roll's size
+// really changes (on wide screens it doesn't, and a needless transition just flickers the tiles).
 tiles.forEach((t, i) => (t.style.viewTransitionName = `roll-${i + 1}`));
 let isFinished = null;
+let transition = null;
 function setFinished(on) {
   if (on === isFinished) return;
   const first = isFinished === null;
@@ -45,8 +47,21 @@ function setFinished(on) {
     roll.classList.toggle('is-compact', on);
     post.classList.toggle('is-shown', on);
   };
-  if (!first && animate && document.startViewTransition) document.startViewTransition(apply);
-  else apply();
+  const before = roll.getBoundingClientRect().width;
+  roll.classList.toggle('is-compact', on);
+  const resizes = Math.abs(roll.getBoundingClientRect().width - before) > 1;
+  roll.classList.toggle('is-compact', !on);
+  if (!first && resizes && animate && document.startViewTransition && !transition) {
+    transition = document.startViewTransition(apply);
+    transition.finished.finally(() => {
+      transition = null;
+      // the scroll may have crossed back while it ran: settle on the current state
+      roll.classList.toggle('is-compact', isFinished);
+      post.classList.toggle('is-shown', isFinished);
+    });
+  } else {
+    apply();
+  }
 }
 
 let lastWord = '';
@@ -70,7 +85,9 @@ function render(p) {
     setPicked(t, on);
     if (on) picked++;
   });
-  const finished = p >= 0.84;
+  // Hysteresis: Safari's toolbar resizes the viewport mid-scroll, which nudges `p`. Finish at 0.84,
+  // un-finish only below 0.78, so the roll can't flip back and forth (the old end-of-scroll jitter).
+  const finished = isFinished ? p >= 0.78 : p >= 0.84;
   roll.classList.toggle('is-done', p >= 0.78);
   setFinished(finished);
   countDups.textContent = cut;

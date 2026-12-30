@@ -298,6 +298,23 @@ h3 {
   }
 }
 
+/* Portrait tablets (iPad): a 10×2 strip leaves half the screen empty, so use 5×4 and size it by
+   the screen height like phones do. Everything else in the pinned hero ≈ 498px including the nav;
+   the caption card adds ≈ 92px when the edit finishes. */
+@media (min-width: 760px) and (max-aspect-ratio: 1/1) {
+  .roll,
+  .roll.is-compact {
+    grid-template-columns: repeat(5, 1fr);
+    margin-inline: auto;
+  }
+  .roll {
+    width: min(100%, calc((100svh - 498px) * 1.25));
+  }
+  .roll.is-compact {
+    width: min(100%, calc((100svh - 590px) * 1.25));
+  }
+}
+
 .roll li {
   position: relative;
   aspect-ratio: 1;
@@ -437,6 +454,16 @@ h3 {
     gap: 18px;
     margin-top: 6px;
   }
+}
+
+/* Tablets: the hero is centred, so its button is too. */
+@media (min-width: 760px) and (max-width: 899px), (min-width: 760px) and (max-aspect-ratio: 1/1) {
+  .hero-cta {
+    justify-content: center;
+  }
+}
+
+@media (min-width: 760px) {
   .hero-cta p {
     font-size: 14px;
     color: var(--text-3);

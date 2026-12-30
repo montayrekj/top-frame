@@ -1,4 +1,4 @@
-import { MOOD_PRESETS, MAX_SELECT } from '../core/config';
+import { MOOD_PRESETS, MAX_SELECT, INSTAGRAM_CAROUSEL_MAX } from '../core/config';
 import {
   IconCircleDot,
   IconDumbbell,
@@ -33,7 +33,8 @@ const VIBE_ICON = {
 function SlotStrip({ count, max, onChange }) {
   return (
     <div className="slots" role="group" aria-label="Carousel size">
-      {Array.from({ length: MAX_SELECT }, (_, i) => {
+      {/* One Instagram carousel (20) by default; another row of 10 appears as you go past it. */}
+      {Array.from({ length: Math.min(MAX_SELECT, Math.max(INSTAGRAM_CAROUSEL_MAX, Math.ceil((count + 1) / 10) * 10)) }, (_, i) => {
         const n = i + 1;
         const usable = n <= max;
         return (
@@ -52,6 +53,14 @@ function SlotStrip({ count, max, onChange }) {
     </div>
   );
 }
+
+// The caption box grows with what's written (up to a cap, then scrolls), so a pasted caption
+// never sits half-hidden in a 3-line box.
+const growToFit = (el) => {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight + 2, 320)}px`;
+};
 
 export default function SetupPanel({ mood, setMood, note, setNote, targetCount, setTargetCount, maxCount, photoCount }) {
 
@@ -90,6 +99,8 @@ export default function SetupPanel({ mood, setMood, note, setNote, targetCount, 
             placeholder="In your own words — a vibe, the story, or a caption you’ve started. TopFrame builds the carousel around it and polishes your caption."
             value={note}
             onChange={(e) => setNote(e.target.value)}
+            ref={growToFit}
+            onInput={(e) => growToFit(e.currentTarget)}
             maxLength={600}
           />
         </label>
@@ -104,7 +115,9 @@ export default function SetupPanel({ mood, setMood, note, setNote, targetCount, 
             <p className="card-hint">
               {photoCount <= targetCount
                 ? 'Add more photos to give TopFrame real choices.'
-                : `Up to ${MAX_SELECT} fit in one carousel.`}
+                : targetCount > INSTAGRAM_CAROUSEL_MAX
+                  ? `Instagram posts up to ${INSTAGRAM_CAROUSEL_MAX} at a time. More suits a SCRL-style layout or a few posts.`
+                  : `Up to ${INSTAGRAM_CAROUSEL_MAX} in one Instagram carousel, or up to ${MAX_SELECT} for SCRL-style layouts.`}
             </p>
           </div>
           <div className="stepper" role="group" aria-label="Photos to post">
