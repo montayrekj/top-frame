@@ -102,10 +102,10 @@ async function ask(label, parts, prompt, schema, { media, thinking }, model = MO
  * Score one batch. `startIndex` is the global index of photos[0], so labels stay global.
  * @returns {Promise<{index:number, score:number}[]>}
  */
-export async function scoreBatch({ photos, startIndex = 0, mood = '' }) {
+export async function scoreBatch({ photos, startIndex = 0, mood = '', note = '' }) {
   const parts = photos.flatMap((photo, i) => [{ text: `[Image ${startIndex + i}]` }, imagePart(photo)]);
   const end = startIndex + photos.length;
-  const raw = await ask(`score ${startIndex}–${end - 1}`, parts, scoringPrompt({ mood, batchStart: startIndex }), scoresSchema, FAST);
+  const raw = await ask(`score ${startIndex}–${end - 1}`, parts, scoringPrompt({ mood, note, batchStart: startIndex }), scoresSchema, FAST);
 
   const byIndex = new Map();
   for (const { index, score } of raw) {
@@ -122,22 +122,32 @@ export async function scoreBatch({ photos, startIndex = 0, mood = '' }) {
  * @param {{ candidates: { index:number, score:number, photo:Photo }[], count:number, mood?:string }} input
  * @returns {Promise<number[]>} original indices in carousel order
  */
-export async function selectDiverse({ candidates, count, mood = '' }) {
+export async function selectDiverse({ candidates, count, mood = '', note = '' }) {
   const parts = candidates.flatMap(({ index, score, photo }, pos) => [
     { text: `[Candidate ${pos} | original_index:${index} | score:${Number(score).toFixed(1)}]` },
     imagePart(photo),
   ]);
-  const chosen = await ask('select', parts, diversityPrompt({ mood, poolSize: candidates.length, targetCount: count }), chosenSchema, CLOSE_LOOK);
+  const chosen = await ask('select', parts, diversityPrompt({ mood, note, poolSize: candidates.length, targetCount: count }), chosenSchema, CLOSE_LOOK);
 
   const valid = new Set(candidates.map((c) => c.index));
   return [...new Set(chosen)].filter((i) => Number.isInteger(i) && valid.has(i)).slice(0, count);
 }
 
-/** @returns {Promise<{ captions: {tone:string, text:string}[], songs: {title:string, artist:string, reason:string}[] }>} */
-export async function writeCaptions({ photos, mood = '' }) {
+/**
+ * @returns {Promise<{ captions: {tone:string, text:string}[], songs: {title:string, artist:string, reason:string}[],
+ *   draft: string }>}  draft = the user's own caption, completed and polished ('' if their note wasn't a caption)
+ */
+export async function writeCaptions({ photos, mood = '', note = '' }) {
   const parts = photos.flatMap((photo, pos) => [{ text: `[Selected Photo ${pos + 1}]` }, imagePart(photo)]);
-  const { captions, songs } = await ask('captions', parts, captionSongPrompt({ mood, selectedCount: photos.length }), captionSongSchema, FAST, CAPTION_MODEL);
-  return { captions, songs };
+  const { captions, songs, draft } = await ask(
+    'captions',
+    parts,
+    captionSongPrompt({ mood, note, selectedCount: photos.length }),
+    captionSongSchema,
+    FAST,
+    CAPTION_MODEL
+  );
+  return { captions, songs, draft: note ? draft || '' : '' };
 }
 
 /** Map SDK / parse errors to a message that's safe and useful to show the user. */

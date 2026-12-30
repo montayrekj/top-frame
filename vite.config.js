@@ -12,7 +12,7 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'TopFrame — Instagram Post Curator',
+        name: 'TopFrame — Your best post, picked',
         short_name: 'TopFrame',
         description: 'Pick your best photos and get caption & song suggestions for Instagram.',
         id: '/app/',
@@ -32,7 +32,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webp,woff2}'],
-        globIgnores: ['landing/**'], // marketing photos aren't needed offline
+        // Marketing photos aren't needed offline; the HEIC converter (~3 MB) loads on demand only.
+        globIgnores: ['landing/**', '**/heic-to-*.js'],
         // Offline: app routes fall back to the app shell; the API always needs the network.
         navigateFallback: '/app/index.html',
         navigateFallbackAllowlist: [/^\/app/],

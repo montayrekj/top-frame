@@ -33,7 +33,9 @@ export function useCurator() {
   const [photos, setPhotos] = useState([]);
   const [preparing, setPreparing] = useState(0); // photos still being read/resized
   const [prepareTotal, setPrepareTotal] = useState(0); // size of the current reading run (for progress)
-  const [mood, setMood] = useState('');
+  const [mood, setMood] = useState(''); // preset vibe
+  const [note, setNote] = useState(''); // the user's own words: a vibe, a story or a caption they've started
+  const [includeBlurry, setIncludeBlurry] = useState(false); // undo for the local blur set-aside
   const [targetCount, setTargetCount] = useState(10);
   const [progress, setProgress] = useState(null);
   const [results, setResults] = useState(null);
@@ -135,6 +137,8 @@ export function useCurator() {
         api,
         photos,
         mood,
+        note: note.trim(),
+        includeBlurry,
         count: targetCount,
         signal: controller.signal,
         onProgress: (p) => !controller.signal.aborted && setProgress(toProgress(p)),
@@ -149,7 +153,7 @@ export function useCurator() {
       if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }
-  }, [api, photos, mood, targetCount, loading]);
+  }, [api, photos, mood, note, includeBlurry, targetCount, loading]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -162,19 +166,20 @@ export function useCurator() {
     setRecaptioning(true);
     setError('');
     try {
-      const { captions, songs } = await recaption({
+      const { captions, songs, draft } = await recaption({
         api,
         photos,
         selectedIndices: results.selectedIndices,
         mood,
+        note: note.trim(),
       });
-      setResults((r) => (r ? { ...r, captions, songs } : r));
+      setResults((r) => (r ? { ...r, captions, songs, draft: draft || '' } : r));
     } catch (err) {
       setError(err.message);
     } finally {
       setRecaptioning(false);
     }
-  }, [api, photos, results, mood, recaptioning]);
+  }, [api, photos, results, mood, note, recaptioning]);
 
   const startOver = useCallback(() => {
     setResults(null);
@@ -187,6 +192,10 @@ export function useCurator() {
     prepareProgress: prepareTotal ? { done: prepareTotal - preparing, total: prepareTotal } : null,
     mood,
     setMood,
+    note,
+    setNote,
+    includeBlurry,
+    setIncludeBlurry,
     targetCount,
     setTargetCount,
     maxCount,

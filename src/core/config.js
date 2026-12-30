@@ -24,6 +24,9 @@ export const CAPTION_TONES = [
 // Trial + Pro (UI only until billing exists — never claim a successful payment).
 export const FREE_CURATIONS = 3;
 export const PRO_PRICE = { amount: '$9.99', period: 'month' };
+// Pro is metered by photos, not runs: curate as often as you like up to this many photos a month.
+export const PRO_MONTHLY_PHOTOS = 4000;
+export const formatCount = (n) => n.toLocaleString('en-US');
 
 export const scoreLevel = (score) => (score >= 8 ? 'high' : score >= 6 ? 'mid' : 'low');
 

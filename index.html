@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>TopFrame — Your best Instagram post, picked for you</title>
+    <title>TopFrame — Your best post, picked</title>
     <meta
       name="description"
       content="Add a pile of photos. TopFrame drops the near-duplicates, picks your best shots in posting order, and writes the caption. Try 3 curations free, no download."
     />
     <meta name="theme-color" content="#FFFFFF" />
-    <meta property="og:title" content="TopFrame — Your best post, picked for you" />
+    <meta property="og:title" content="TopFrame — Your best post, picked" />
     <meta property="og:description" content="Drops the duplicates, picks your best shots, writes the caption. 3 free curations." />
     <meta property="og:image" content="/landing/pick-1.webp" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -25,18 +25,20 @@
   <body class="lp">
     <header class="lp-nav">
       <a class="lp-brand" href="/" aria-label="TopFrame home">
-        <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
-          <rect width="64" height="64" rx="15" fill="#0B0B0C" />
-          <g fill="none" stroke="#F5F5F7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 24v-10h10M40 14h10v10M50 40v10H40M24 50H14V40" />
-          </g>
-          <rect x="23" y="23" width="18" height="18" rx="4" fill="#F5B83D" />
+        <svg class="logo-mark" width="34" height="34" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="5" y="25" width="28" height="32" rx="6" transform="rotate(-18 19 41)" class="lm-card" />
+          <rect x="31" y="25" width="28" height="32" rx="6" transform="rotate(18 45 41)" class="lm-card" />
+          <rect x="15" y="22" width="34" height="36" rx="8" class="lm-frame" />
+          <path d="M21.5 32v-4h4M38.5 28h4v4M42.5 48v4h-4M25.5 52h-4v-4" class="lm-marks" />
+          <rect x="26" y="33" width="12" height="14" rx="3" class="lm-pick" />
+          <path d="M19 21 L17 7 L25.5 13.5 L32 4 L38.5 13.5 L47 7 L45 21 Z" class="lm-crown" />
         </svg>
         TopFrame
       </a>
       <nav class="lp-links" aria-label="Page sections">
         <a href="#how">How it works</a>
         <a href="#pricing">Pricing</a>
+        <a href="#privacy">Privacy</a>
         <a href="#faq">FAQ</a>
       </nav>
       <a class="lp-btn lp-btn-sm" href="/app/">Try it free</a>
@@ -202,9 +204,45 @@
           </div>
           <div>
             <dt>A fair price.</dt>
-            <dd>Your first three curations are free, with every feature. Pro is $9.99 a month when you want more.</dd>
+            <dd>Your first three curations are free, with every feature. Pro is $9.99 a month for up to 4,000 photos, curated as often as you like.</dd>
           </div>
         </dl>
+      </section>
+
+      <!-- Privacy -->
+      <section class="lp-section privacy" id="privacy" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Your photos stay yours.</h2>
+        <ul class="privacy-list">
+          <li>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></svg>
+            <div>
+              <h3>Originals never leave your phone.</h3>
+              <p>TopFrame reads your photos right on your phone. Only a small, 640‑pixel copy of each one is sent, just to be judged.</p>
+            </div>
+          </li>
+          <li>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" /><path d="m4 4 16 16" /></svg>
+            <div>
+              <h3>Location and camera data stripped.</h3>
+              <p>That copy is rebuilt from the pixels alone, so GPS location, device details and other hidden photo data stay behind.</p>
+            </div>
+          </li>
+          <li>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 9 5-9 5-9-5Z" /><path d="m3 14 9 5 9-5" /></svg>
+            <div>
+              <h3>Look-alikes are sorted on your phone.</h3>
+              <p>Burst shots, near-duplicates and clearly blurry photos are spotted on your phone and never sent at all.</p>
+            </div>
+          </li>
+          <li>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" /></svg>
+            <div>
+              <h3>Nothing is kept.</h3>
+              <p>TopFrame stores no copy of your photos, captions or picks. No account, no cloud library. Close the tab and it’s gone.</p>
+            </div>
+          </li>
+        </ul>
+        <p class="privacy-fine">Photos are analysed by Google’s Gemini AI to pick and caption them. <a href="#faq">More in the FAQ</a>.</p>
       </section>
 
       <!-- Pricing -->
@@ -225,9 +263,9 @@
             <h3>Pro <span class="chip">Sign-up opens soon</span></h3>
             <p class="price"><span class="amount">$9.99</span><span class="per"> / month</span></p>
             <ul>
-              <li>Unlimited curations</li>
+              <li>Up to 4,000 photos a month</li>
+              <li>As many curations as you like</li>
               <li>Every vibe, caption style and song pick</li>
-              <li>Fresh captions whenever you want them</li>
             </ul>
             <a class="lp-btn lp-btn-ghost lp-btn-block" href="/app/">Try free first</a>
           </article>
@@ -254,7 +292,15 @@
         </details>
         <details>
           <summary>What happens to my photos?</summary>
-          <p>Your phone makes a small, resized copy of each photo and sends it to TopFrame, which asks Google’s Gemini AI to judge them. TopFrame doesn’t store your photos, and your full-size originals stay on your phone.</p>
+          <p>Your full-size originals stay on your phone. Your phone makes a small, resized copy of each photo, with location and camera data removed, and sends it to TopFrame, which asks Google’s Gemini AI to judge it. Look-alikes and clearly blurry shots are sorted out on your phone and never sent. TopFrame doesn’t store your photos, captions or picks.</p>
+        </details>
+        <details>
+          <summary>Which photo formats work?</summary>
+          <p>JPEG, PNG, WebP, AVIF and HEIC, the format iPhones use. Browsers that can’t open HEIC on their own get it converted right on your phone.</p>
+        </details>
+        <details>
+          <summary>Can I give it a caption idea?</summary>
+          <p>Yes. Write a vibe, the story, or the start of a caption in your own words. TopFrame builds the carousel around it, then finishes and polishes your caption alongside three fresh options.</p>
         </details>
         <details>
           <summary>Does TopFrame post for me?</summary>
@@ -266,7 +312,7 @@
         </details>
         <details>
           <summary>How much does it cost?</summary>
-          <p>Your first 3 curations are free with every feature. After that, TopFrame Pro is $9.99 a month. Pro sign-up opens soon.</p>
+          <p>Your first 3 curations are free with every feature. After that, TopFrame Pro is $9.99 a month for up to 4,000 photos, across as many curations as you like. Pro sign-up opens soon.</p>
         </details>
         <details>
           <summary>Is TopFrame part of Instagram?</summary>
@@ -282,6 +328,10 @@
     </main>
 
     <footer class="lp-footer">
+      <p class="footer-brand">
+        <img src="/logo-mark.svg" alt="" width="40" height="40" />
+        <span><b>TopFrame</b><br />Your best post, picked.</span>
+      </p>
       <p>© 2026 TopFrame. Not affiliated with Instagram or Meta.</p>
       <p>Example photos from Unsplash, used under the Unsplash License.</p>
     </footer>

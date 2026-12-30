@@ -9,7 +9,7 @@ An Instagram post curator that uses AI vision to pick the best photos from your 
 3. AI scores every shot, drops near-duplicates and picks a varied carousel in posting order
 4. Get three caption options (heartfelt / witty / poetic) and five song picks, then share straight to Instagram
 
-The first 3 curations are free (counted on the device); after that TopFrame Pro ($9.99/month) is required. The Pro sheet is UI only for now: billing isn't built, so the upgrade button is disabled and says sign-up opens soon.
+The first 3 curations are free (counted on the device); after that TopFrame Pro ($9.99/month, up to 4,000 photos a month across any number of curations) is required. The Pro sheet is UI only for now: billing isn't built, so the upgrade button is disabled and says sign-up opens soon.
 
 ## Tech stack
 
@@ -97,6 +97,9 @@ Errors come back as `{ error }` with a user-readable message.
 
 ## Notes
 
+- Accepts JPEG, PNG, WebP, AVIF, GIF and HEIC; HEIC is converted on the device (lazy-loaded `heic-to`, ~3 MB, only when the browser can't decode it)
+- Photo reading/analysis runs in Web Workers (OffscreenCanvas) with a main-thread fallback
+- Before any AI call, near-duplicates collapse to their sharpest frame and clearly blurry photos are set aside on the device (`src/core/cull.js`), so the AI only scores one frame per moment
 - The AI sees a 640px copy of each photo (Gemini runs at low media resolution, so that's all it reads); originals stay on the device for display and sharing
 - Scoring runs in batches of 20, three at a time
 - Theme follows the system setting; the toggle overrides it and is remembered

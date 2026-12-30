@@ -1,11 +1,11 @@
 import Sheet from './Sheet';
 import { IconCheck, IconClose } from './Icons';
-import { FREE_CURATIONS, PRO_PRICE } from '../core/config';
+import { FREE_CURATIONS, PRO_MONTHLY_PHOTOS, PRO_PRICE, formatCount } from '../core/config';
 
 const BENEFITS = [
-  'Unlimited curations',
+  `Up to ${formatCount(PRO_MONTHLY_PHOTOS)} photos a month`,
+  'As many curations as you like — no per-post limit',
   'Every vibe, caption style and song pick',
-  'Fresh captions whenever you want them',
 ];
 
 // Honest upsell: billing isn't live yet, so the sheet says so up front and promises nothing it can't do.

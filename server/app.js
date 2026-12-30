@@ -17,6 +17,13 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
 
+// Privacy: photos are processed in memory and never written anywhere; make sure no browser or proxy
+// caches what we send back either.
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 class BadRequest extends Error {}
 
 const isPhoto = (p) => p && typeof p.data === 'string' && p.data.length > 0;
@@ -30,7 +37,9 @@ function requirePhotos(photos, label = 'photos') {
 }
 
 const clampCount = (count) => Math.max(1, Math.min(parseInt(count, 10) || MAX_SELECT, MAX_SELECT));
-const moodOf = (body) => String(body?.mood ?? '').slice(0, 500);
+const moodOf = (body) => String(body?.mood ?? '').slice(0, 200);
+// The user's own words: a vibe, a story, or a caption they've started.
+const noteOf = (body) => String(body?.note ?? '').slice(0, 600);
 
 /** Wrap a handler with config checks and uniform error responses. */
 const route = (handler) => async (req, res) => {
@@ -41,7 +50,8 @@ const route = (handler) => async (req, res) => {
     res.json(await handler(req.body ?? {}));
   } catch (err) {
     if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
-    console.error(`Error in ${req.path}:`, err);
+    // Log the failure only — never request bodies (photos) or user text.
+    console.error(`Error in ${req.path}: ${err?.status ?? ''} ${String(err?.message ?? err).slice(0, 300)}`);
     res.status(502).json({ error: friendlyError(err) });
   }
 };
@@ -51,7 +61,7 @@ app.post(
   route(async (body) => {
     requirePhotos(body.photos);
     const startIndex = Math.max(0, parseInt(body.startIndex, 10) || 0);
-    return { scores: await scoreBatch({ photos: body.photos, startIndex, mood: moodOf(body) }) };
+    return { scores: await scoreBatch({ photos: body.photos, startIndex, mood: moodOf(body), note: noteOf(body) }) };
   })
 );
 
@@ -61,7 +71,12 @@ app.post(
     const { candidates } = body;
     requirePhotos(candidates?.map?.((c) => c?.photo), 'candidates');
     if (!candidates.every((c) => Number.isInteger(c.index))) throw new BadRequest('Each candidate needs an index.');
-    const selectedIndices = await selectDiverse({ candidates, count: clampCount(body.count), mood: moodOf(body) });
+    const selectedIndices = await selectDiverse({
+      candidates,
+      count: clampCount(body.count),
+      mood: moodOf(body),
+      note: noteOf(body),
+    });
     return { selectedIndices };
   })
 );
@@ -70,7 +85,7 @@ app.post(
   '/api/captions',
   route(async (body) => {
     requirePhotos(body.photos);
-    return writeCaptions({ photos: body.photos, mood: moodOf(body) });
+    return writeCaptions({ photos: body.photos, mood: moodOf(body), note: noteOf(body) });
   })
 );
 

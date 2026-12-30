@@ -59,7 +59,17 @@ function Carousel({ picks }) {
 }
 
 export default function Results({ results, photos, onNewCaptions, recaptioning, onAdjust, onNewPost }) {
-  const { selectedIndices, captions, songs, scores } = results;
+  const { selectedIndices, songs, scores, draft, culled } = results;
+  // When the user's own words were a caption, their polished draft leads as "Your caption".
+  const captions = draft ? [{ tone: 'yours', text: draft }, ...results.captions] : results.captions;
+  const tabs = [
+    ...(draft ? [{ id: 'yours', label: 'Your caption' }] : []),
+    ...CAPTION_TONES.filter((t) => captions.some((c) => c.tone === t.id)),
+  ];
+  const cullTags = new Map([
+    ...(culled?.similar ?? []).map((i) => [i, 'Similar']),
+    ...(culled?.blurry ?? []).map((i) => [i, 'Blurry']),
+  ]);
   const picks = selectedIndices.map((i) => photos[i]).filter(Boolean);
   const [tone, setTone] = useState(captions[0]?.tone ?? 'heartfelt');
   const [busy, setBusy] = useState(false);
@@ -141,7 +151,7 @@ export default function Results({ results, photos, onNewCaptions, recaptioning, 
           </button>
         </div>
         <div className="segmented" role="tablist" aria-label="Caption tone">
-          {CAPTION_TONES.filter((t) => captions.some((c) => c.tone === t.id)).map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               role="tab"
@@ -193,7 +203,7 @@ export default function Results({ results, photos, onNewCaptions, recaptioning, 
 
       <details className="block all-photos">
         <summary className="block-title">How every photo scored</summary>
-        <PhotoGrid photos={photos} selectedIndices={selectedIndices} scores={scores} compact />
+        <PhotoGrid photos={photos} selectedIndices={selectedIndices} scores={scores} tags={cullTags} compact />
       </details>
 
       <div className="results-foot">

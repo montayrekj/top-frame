@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import Sheet from './Sheet';
-import { IconClose, IconLayers, IconPlus } from './Icons';
+import { IconBlur, IconClose, IconLayers, IconPlus } from './Icons';
 
 /**
  * The user's photos. Before results: removable tiles. After: picked photos carry their
@@ -12,7 +12,7 @@ export default function PhotoGrid({
   selectedIndices,
   scores,
   compact = false,
-  repeats, // Set of indices that look like a repeat of an earlier photo (setup only)
+  tags, // Map index → 'Similar' | 'Blurry': photos the on-device cull set aside
   onAdd, // shows an "Add more" tile at the end (setup only)
   pending = 0, // photos still being read: shown as shimmering placeholders
 }) {
@@ -42,9 +42,12 @@ export default function PhotoGrid({
                 </span>
               )}
               {hasResults && score !== undefined && <span className="score-chip">{score.toFixed(1)}</span>}
-              {!hasResults && repeats?.has(idx) && (
-                <span className="similar-tag" title="Looks like a repeat of an earlier photo">
-                  <IconLayers size={12} /> Similar
+              {tags?.has(idx) && (
+                <span
+                  className={`similar-tag ${tags.get(idx) === 'Blurry' ? 'is-blurry' : ''}`}
+                  title={tags.get(idx) === 'Blurry' ? 'Looks blurry next to the rest of your roll' : 'A sharper look-alike represents this one'}
+                >
+                  {tags.get(idx) === 'Blurry' ? <IconBlur size={12} /> : <IconLayers size={12} />} {tags.get(idx)}
                 </span>
               )}
               {!hasResults && onRemove && (

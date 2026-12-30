@@ -162,3 +162,14 @@ export const IconLayers = make(
     <path d="m3 14 9 5 9-5" />
   </>
 );
+export const IconBlur = make(
+  <>
+    <path d="M4 8h11M6 12h14M4 16h11" />
+  </>
+);
+export const IconLock = make(
+  <>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+  </>
+);

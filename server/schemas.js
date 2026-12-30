@@ -46,6 +46,10 @@ export const captionSongSchema = {
         required: ['title', 'artist', 'reason'],
       },
     },
+    draft: {
+      type: 'string',
+      description: "The user's own caption, completed and polished; empty string if their words weren't a caption",
+    },
   },
-  required: ['captions', 'songs'],
+  required: ['captions', 'songs', 'draft'],
 };

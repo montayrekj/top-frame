@@ -28,10 +28,12 @@ export function createApiClient({ baseUrl = '' } = {}) {
 
   return {
     /** @returns {Promise<{ scores: {index:number, score:number}[] }>} */
-    score: ({ photos, startIndex, mood }, signal) => post('/api/score', { photos, startIndex, mood }, signal),
+    score: ({ photos, startIndex, mood, note }, signal) =>
+      post('/api/score', { photos, startIndex, mood, note }, signal),
     /** @returns {Promise<{ selectedIndices: number[] }>} */
-    select: ({ candidates, count, mood }, signal) => post('/api/select', { candidates, count, mood }, signal),
-    /** @returns {Promise<{ captions: object[], songs: object[] }>} */
-    captions: ({ photos, mood }, signal) => post('/api/captions', { photos, mood }, signal),
+    select: ({ candidates, count, mood, note }, signal) =>
+      post('/api/select', { candidates, count, mood, note }, signal),
+    /** @returns {Promise<{ captions: object[], songs: object[], draft: string }>} */
+    captions: ({ photos, mood, note }, signal) => post('/api/captions', { photos, mood, note }, signal),
   };
 }

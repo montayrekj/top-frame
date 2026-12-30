@@ -359,7 +359,7 @@ Photos are always cropped with `object-fit: cover` at fixed aspect ratios: 1:1 i
 
 The burst prints are the one silhouette that breaks the grid: square photos in a 5px Paper border, fanned at -6°, -2°, 3° and 7° with small overlapping offsets, settling flat on hover.
 
-The logo mark shares the language: a 15/64 rounded-square tile with four round-capped crop corners framing one rounded gold square, the pick.
+The logo mark shares the language: a crowned frame. An ink-stroked rounded frame (paper fill) holds four round-capped crop corners and one rounded gold square, the pick; a gold crown with an ink outline sits on its top edge ("top frame"); two faded photo cards fan out behind it at ±18° (picking from many). Its colours come from tokens (`.lm-*` classes in `src/tokens.css`), so it works in light and dark. The app icon / favicon (`public/favicon.svg`) is the simplified form for small sizes: gold crown over a paper-white frame and gold pick on an ink tile, no crop corners or cards. Tagline: "Your best post, picked." (never uses Instagram's name or gradient).
 
 ## Components
 
@@ -397,8 +397,8 @@ Confident, thumb-sized and pill-shaped.
 - **Segmented control / tone tabs:** a track with hairline and 3px inset (Surface in the app, Paper on the landing's Surface card); segments 36px (app) or 7px-padded (landing), 14 to 14.5px/600 Ink 2; the selected segment lifts onto Surface 2 with ink text and segment lift. The landing's caption tone tabs are real ARIA tabs (arrow keys move between Heartfelt, Witty and Poetic) swapping the caption below.
 
 ### Navigation
-- **App:** a sticky translucent top bar: logo mark (30px) plus the Nunito wordmark on the left; the trial pill and a 40px theme toggle (moon / sun) on the right. No other navigation; the app moves between states (welcome, setup, results) through the dock action and sheets.
-- **Landing:** the same translucent bar (86% ground) with a 28px mark and wordmark, 15px Ink 2 section links from 760px (hover to ink), and a small primary "Try it free" on the right.
+- **App:** a sticky translucent top bar: logo mark (34px) plus the Nunito wordmark on the left; the trial pill and a 40px theme toggle (moon / sun) on the right. No other navigation; the app moves between states (welcome, setup, results) through the dock action and sheets.
+- **Landing:** the same translucent bar (86% ground) with a 34px mark and wordmark; the footer carries the mark (40px) with the wordmark and tagline, 15px Ink 2 section links from 760px (hover to ink), and a small primary "Try it free" on the right.
 
 ### Disclosure
 Used for "How every photo scored" in the app and the landing FAQ: a `<details>` row with no marker, a 9px chevron drawn from two Ink 3 borders that rotates from down to up over 200ms ease-out. FAQ rows are 60px minimum, 18px/600 questions, hairlines above the first and between each, answers in Ink 2 at max 62ch.

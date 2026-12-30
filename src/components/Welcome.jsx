@@ -1,4 +1,5 @@
 import { IconCopy, IconMusic, IconPhotos, IconShare, IconSliders } from './Icons';
+import PrivacyNote from './PrivacyNote';
 
 const EXAMPLE = [
   { src: '/examples/golden-hour-1.webp', alt: 'Two friends at the water’s edge making a heart shape against an orange sunset' },
@@ -61,6 +62,7 @@ export default function Welcome() {
           </span>
         </li>
       </ul>
+      <PrivacyNote />
     </section>
   );
 }

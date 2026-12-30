@@ -6,11 +6,12 @@ import SetupPanel from './components/SetupPanel';
 import Results from './components/Results';
 import ProgressSheet from './components/ProgressSheet';
 import ProSheet from './components/ProSheet';
+import PrivacyNote from './components/PrivacyNote';
 import { IconArrowRight, IconCrown, IconMoon, IconPhotos, IconPlus, IconSun } from './components/Icons';
 import { useCurator } from './core/useCurator';
 import { useTrial } from './core/useTrial';
 import { useStoredState } from './core/useStoredState';
-import { findRepeats } from './core/similarity';
+import { cullRoll } from './core/cull';
 
 const ACCEPTED_EXT = /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i;
 const THEME_COLOR = { dark: '#0B0B0C', light: '#FFFFFF' };
@@ -36,6 +37,10 @@ export default function App() {
     prepareProgress,
     mood,
     setMood,
+    note,
+    setNote,
+    includeBlurry,
+    setIncludeBlurry,
     targetCount,
     setTargetCount,
     maxCount,
@@ -81,11 +86,12 @@ export default function App() {
   }, [picking]);
 
   const run = async () => {
-    if (!trial.canCurate) {
+    if (!trial.canCurateRoll(photos.length)) {
       setProOpen(true);
       return;
     }
-    if (await analyze()) trial.recordCuration();
+    const rollSize = photos.length;
+    if (await analyze()) trial.recordCuration(rollSize);
   };
 
   // Land at the top of the results.
@@ -112,7 +118,15 @@ export default function App() {
   };
 
   const hasPhotos = photos.length > 0;
-  const repeats = useMemo(() => findRepeats(photos), [photos]);
+  // The same on-device cull the pipeline runs, previewed: what the AI will (and won't) see.
+  const cull = useMemo(() => (photos.length ? cullRoll(photos, { includeBlurry }) : null), [photos, includeBlurry]);
+  const blurryAll = useMemo(() => (photos.length ? cullRoll(photos).blurry : []), [photos]);
+  const tags = useMemo(() => {
+    const t = new Map();
+    cull?.similar.forEach((i) => t.set(i, 'Similar'));
+    if (!includeBlurry) blurryAll.forEach((i) => t.set(i, 'Blurry'));
+    return t;
+  }, [cull, blurryAll, includeBlurry]);
   const screen = results ? 'results' : hasPhotos || preparing ? 'setup' : 'welcome';
 
   return (
@@ -120,7 +134,7 @@ export default function App() {
       <input
         ref={fileInput}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif,.avif"
         multiple
         hidden
         onChange={(e) => {
@@ -188,18 +202,45 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <p className={`roll-insight ${repeats.size ? 'has-repeats' : ''}`} aria-live="polite">
-                  {repeats.size > 0
-                    ? `${repeats.size} ${repeats.size === 1 ? 'looks like a repeat' : 'look like repeats'}. TopFrame keeps the best of each.`
-                    : photos.length > 1
-                      ? 'No obvious repeats. Nice variety.'
-                      : 'Add a few more so TopFrame has real choices.'}
-                </p>
+                <div className={`roll-insight ${cull?.similar.length || blurryAll.length ? 'has-repeats' : ''}`} aria-live="polite">
+                  {photos.length < 2 ? (
+                    <p>Add a few more so TopFrame has real choices.</p>
+                  ) : cull.similar.length || blurryAll.length ? (
+                    <>
+                      <p>
+                        {[
+                          cull.similar.length &&
+                            `${cull.similar.length} ${cull.similar.length === 1 ? 'look-alike' : 'look-alikes'}`,
+                          !includeBlurry && blurryAll.length && `${blurryAll.length} blurry`,
+                        ]
+                          .filter(Boolean)
+                          .join(' and ')}{' '}
+                        set aside on your phone. TopFrame only sends the sharpest of each moment:{' '}
+                        <b>
+                          {cull.send.length} of {photos.length}
+                        </b>
+                        .
+                      </p>
+                      {blurryAll.length > 0 && (
+                        <label className="switch-row">
+                          <input
+                            type="checkbox"
+                            checked={includeBlurry}
+                            onChange={(e) => setIncludeBlurry(e.target.checked)}
+                          />
+                          <span>Include the {blurryAll.length} blurry {blurryAll.length === 1 ? 'one' : 'ones'} anyway</span>
+                        </label>
+                      )}
+                    </>
+                  ) : (
+                    <p>No repeats or blurry shots. Nice roll.</p>
+                  )}
+                </div>
               )}
               <PhotoGrid
                 photos={photos}
                 onRemove={removePhoto}
-                repeats={repeats}
+                tags={tags}
                 onAdd={choosePhotos}
                 pending={preparing}
               />
@@ -208,11 +249,14 @@ export default function App() {
             <SetupPanel
               mood={mood}
               setMood={setMood}
+              note={note}
+              setNote={setNote}
               targetCount={targetCount}
               setTargetCount={setTargetCount}
               maxCount={maxCount}
               photoCount={photos.length}
             />
+            <PrivacyNote />
           </>
         )}
 
@@ -260,8 +304,15 @@ export default function App() {
                 {preparing === 0 && <IconArrowRight />}
               </button>
               <p className="dock-hint dock-summary">
-                {mood ? <b>{mood.length > 28 ? `${mood.slice(0, 28)}…` : mood}</b> : 'Any vibe'} · from {photos.length}{' '}
-                {photos.length === 1 ? 'photo' : 'photos'}
+                {mood || note ? (
+                  <b>{(() => {
+                    const label = [mood, note.trim()].filter(Boolean).join(' · ');
+                    return label.length > 30 ? `${label.slice(0, 30)}…` : label;
+                  })()}</b>
+                ) : (
+                  'Any vibe'
+                )}{' '}
+                · {cull ? cull.send.length : photos.length} of {photos.length} to the AI
               </p>
             </>
           )}

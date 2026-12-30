@@ -53,9 +53,7 @@ function SlotStrip({ count, max, onChange }) {
   );
 }
 
-export default function SetupPanel({ mood, setMood, targetCount, setTargetCount, maxCount, photoCount }) {
-  const isPreset = MOOD_PRESETS.includes(mood);
-  const custom = isPreset ? '' : mood;
+export default function SetupPanel({ mood, setMood, note, setNote, targetCount, setTargetCount, maxCount, photoCount }) {
 
   return (
     <div className="setup">
@@ -63,7 +61,7 @@ export default function SetupPanel({ mood, setMood, targetCount, setTargetCount,
         <legend className="visually-hidden">Vibe</legend>
         <div className="card-head">
           <h2 className="card-title">What’s the vibe?</h2>
-          <p className="card-hint">It shapes which shots win and how the caption sounds.</p>
+          <p className="card-hint">Pick a vibe, write your own, or both. It shapes which shots win and how the caption sounds.</p>
         </div>
         <div className="chips" role="group" aria-label="Vibe presets">
           {MOOD_PRESETS.map((label) => {
@@ -82,18 +80,17 @@ export default function SetupPanel({ mood, setMood, targetCount, setTargetCount,
             );
           })}
         </div>
-        <label className={`input-wrap ${custom ? 'has-value' : ''}`} htmlFor="mood-input">
+        <label className={`input-wrap input-wrap-area ${note ? 'has-value' : ''}`} htmlFor="note-input">
           <IconPencil size={18} />
-          <span className="visually-hidden">Describe the vibe in your own words</span>
-          <input
-            id="mood-input"
-            className="input"
-            type="text"
-            placeholder="Or type your own vibe…"
-            value={custom}
-            onChange={(e) => setMood(e.target.value)}
-            maxLength={200}
-            enterKeyHint="done"
+          <span className="visually-hidden">In your own words: a vibe, a story, or a caption you’ve started</span>
+          <textarea
+            id="note-input"
+            className="input textarea"
+            rows={3}
+            placeholder="In your own words — a vibe, the story, or a caption you’ve started. TopFrame builds the carousel around it and polishes your caption."
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={600}
           />
         </label>
       </fieldset>

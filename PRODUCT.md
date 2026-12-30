@@ -32,14 +32,25 @@ It does the editing judgment, not just filters or caption templates: it looks at
 ## Capabilities and Constraints
 
 - AI: Google Gemini Flash via the TopFrame server; photos are downsized on-device before upload.
-- Monetization: the first 3 curations are free with every feature; after that, **TopFrame Pro at $9.99/month** is required. Upsell UI only for now; real billing is not built yet, so nothing may claim a successful payment.
+- Monetization: the first 3 curations are free with every feature; after that, **TopFrame Pro at $9.99/month for up to 4,000 photos a month, with no limit on the number of curations** (metered by photos, not runs). Upsell UI only for now; real billing is not built yet, so nothing may claim a successful payment.
+- Input: JPEG, PNG, WebP, AVIF, GIF and HEIC (HEIC converted on the device in browsers that can't decode it). The user can add their own words — a vibe, the story, or a caption they've started; the carousel is built around it and a draft caption is completed/polished.
+- Cost control: near-duplicates and clearly blurry photos are culled on the device; only the sharpest frame of each look-alike group is sent to the AI (blurry ones can be included again by the user).
 - No accounts yet. Trial usage is tracked on the device.
 - Undecided: yearly pricing, refund policy, payment provider.
 
 ## Brand Commitments
 
-- Name: TopFrame.
+- Name: TopFrame. Tagline: "Your best post, picked."
+- Logo: a crowned frame holding a gold pick, photos fanned behind (`public/logo-mark.svg`; app icon `public/favicon.svg`). Owner-approved concept, drawn in TopFrame's own palette.
 - Must have its own identity. It must not imitate Instagram's logo, gradient, or trade dress (it is a tool *for* Instagram, not part of it), both for trust and for future app-store approval.
+
+## Privacy (factual claims the product may make)
+
+- Full-size originals never leave the device; only a 640px JPEG copy is uploaded.
+- That copy is re-encoded from pixels, so EXIF data (GPS location, camera/device details) is not sent.
+- Look-alikes and clearly blurry photos are culled on the device and never sent.
+- TopFrame's server processes photos in memory and stores nothing (no photos, captions or picks); API responses are `Cache-Control: no-store`; server logs never include request bodies or user text.
+- Photos are analysed by Google's Gemini API. Do not claim Google never uses them for training unless the API key is on Google's paid tier (the free tier's terms allow Google to use submitted content to improve its products).
 
 ## Evidence on Hand
 
