@@ -1187,6 +1187,74 @@ a {
     0 0 0 4px var(--gold);
 }
 
+.results-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+/* Select mode: the strip opens into a grid so every pick is in reach. */
+.pick-strip.is-selecting {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 14px;
+}
+
+.pick-strip.is-selecting .pick-thumb img {
+  opacity: 0.9;
+}
+
+.pick-thumb.is-selected img {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--text);
+}
+
+/* Neutral selection (gold means an AI pick): a check circle in ink. */
+.pick-check {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  background: rgba(17, 17, 19, 0.35);
+  color: var(--bg);
+}
+
+.pick-thumb.is-selected .pick-check {
+  border-color: var(--text);
+  background: var(--text);
+  animation: chip-pop 0.35s var(--ease-spring) both;
+}
+
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.select-bar p {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.select-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .pick-thumb .pick-badge {
   top: -6px;
   right: -6px;

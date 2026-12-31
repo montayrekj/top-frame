@@ -24,7 +24,7 @@ const frameRatio = (cover) => {
   return Math.min(1.91, Math.max(0.8, r));
 };
 
-function Carousel({ picks, stale, onSwap, onRemove, altOf = (p) => p.name }) {
+function Carousel({ picks, stale, onSwap, onRemove, altOf = (p) => p.name, selecting = false, selected = [], onToggle }) {
   const track = useRef(null);
   const [active, setActive] = useState(0);
   const [viewing, setViewing] = useState(null); // photo shown full size
@@ -55,16 +55,22 @@ function Carousel({ picks, stale, onSwap, onRemove, altOf = (p) => p.name }) {
           </figure>
         ))}
       </div>
-      <ol className="pick-strip" aria-label="Jump to a photo">
+      <ol className={`pick-strip ${selecting ? 'is-selecting' : ''}`} aria-label={selecting ? 'Choose photos to replace' : 'Jump to a photo'}>
         {picks.map((photo, i) => (
           <li key={photo.id}>
             <button
-              className={`pick-thumb ${i === active ? 'active' : ''}`}
-              onClick={() => go(i)}
+              className={`pick-thumb ${!selecting && i === active ? 'active' : ''} ${selecting && selected.includes(photo) ? 'is-selected' : ''}`}
+              onClick={() => (selecting ? onToggle?.(photo) : go(i))}
               aria-label={`Photo ${i + 1}`}
-              aria-current={i === active ? 'true' : undefined}
+              aria-current={!selecting && i === active ? 'true' : undefined}
+              aria-pressed={selecting ? selected.includes(photo) : undefined}
             >
               <img src={photo.thumb || photo.uri} alt="" decoding="async" />
+              {selecting && (
+                <span className="pick-check" aria-hidden="true">
+                  {selected.includes(photo) && <IconCheck size={13} />}
+                </span>
+              )}
               <span className="pick-badge" style={{ '--i': i + 1 }}>
                 {i + 1}
               </span>
@@ -197,6 +203,9 @@ export default function Results({
   rerolling,
   onSwapPick,
   onRemovePick,
+  onReplacePicks,
+  onRemovePicks,
+  replacing,
   onAdjust,
   onNewPost,
 }) {
@@ -216,6 +225,31 @@ export default function Results({
   const [busy, setBusy] = useState(false);
   const [flash, showFlash] = useFlash();
   const [rerollOpen, setRerollOpen] = useState(false);
+  // Batch replace: tap several picks, then replace or remove them together.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState([]); // photo objects
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected([]);
+  };
+  const replaceSelected = async () => {
+    const indices = selected.map((p) => photos.indexOf(p));
+    const n = await onReplacePicks(indices);
+    showFlash(
+      n === indices.length
+        ? `Replaced ${n} ${n === 1 ? 'photo' : 'photos'}`
+        : n
+          ? `Replaced ${n} of ${indices.length}. No more unused shots for the rest`
+          : 'No unused shots left to swap in'
+    );
+    stopSelecting();
+  };
+  const removeSelected = () => {
+    const indices = selected.map((p) => photos.indexOf(p));
+    onRemovePicks(indices);
+    showFlash(`Removed ${indices.length} ${indices.length === 1 ? 'photo' : 'photos'}`);
+    stopSelecting();
+  };
   const caption = captions.find((c) => c.tone === tone) ?? captions[0];
   const shareable = canSharePhotos();
 
@@ -267,19 +301,29 @@ export default function Results({
               results.momentCount < picks.length &&
               ` Your roll has about ${results.momentCount} distinct moments, so a few appear twice from different angles.`}
           </p>
-          {onReroll && (
-            <button className="btn-link" onClick={() => setRerollOpen(true)} disabled={rerolling}>
-              <IconRefresh size={16} className={rerolling ? 'spin' : ''} />
-              {rerolling ? 'Re-rolling…' : 'Re-roll picks'}
-            </button>
-          )}
+          <div className="results-links">
+            {onReroll && (
+              <button className="btn-link" onClick={() => setRerollOpen(true)} disabled={rerolling || replacing || selecting}>
+                <IconRefresh size={16} className={rerolling ? 'spin' : ''} />
+                {rerolling ? 'Re-rolling…' : 'Re-roll picks'}
+              </button>
+            )}
+            {onReplacePicks && !selecting && (
+              <button className="btn-link" onClick={() => setSelecting(true)} disabled={rerolling || replacing}>
+                <IconCheck size={16} /> Select photos
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       <Carousel
         key={results.rerolls ?? 0} // a re-roll starts at slide 1; swaps and removals keep your place
         picks={picks}
-        stale={rerolling}
+        stale={rerolling || replacing}
+        selecting={selecting}
+        selected={selected}
+        onToggle={(photo) => setSelected((s) => (s.includes(photo) ? s.filter((x) => x !== photo) : [...s, photo]))}
         altOf={(photo) => scores?.find((s) => s.index === photos.indexOf(photo))?.scene || photo.name}
         onSwap={
           onSwapPick &&
@@ -291,6 +335,31 @@ export default function Results({
         }
         onRemove={onRemovePick && ((photo) => onRemovePick(photos.indexOf(photo)))}
       />
+
+      {selecting && (
+        <div className="select-bar" role="region" aria-label="Replace selected photos">
+          <p>
+            {selected.length
+              ? `${selected.length} selected`
+              : 'Tap the photos you want to replace'}
+          </p>
+          <div className="select-actions">
+            <button className="btn btn-quiet" onClick={stopSelecting}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-secondary"
+              onClick={removeSelected}
+              disabled={!selected.length || selected.length >= picks.length}
+            >
+              Remove
+            </button>
+            <button className="btn btn-primary" onClick={replaceSelected} disabled={!selected.length || replacing}>
+              {replacing ? 'Replacing…' : `Replace${selected.length ? ` ${selected.length}` : ''}`}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="actions">
         {shareable ? (

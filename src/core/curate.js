@@ -272,7 +272,8 @@ async function secondLook({ api, photos, indices, peopleOf, detailOf, signal }) 
  * Review the picks; replace flagged ones in place with clean candidates from the pool (one round).
  * A flagged pick stays only when no clean replacement exists.
  */
-async function reviewAndReplace({ api, photos, pool, picks: chosen, momentOf = {}, verdicts = {}, relax = [], detailOf, altsOf, signal, onProgress }) {
+async function reviewAndReplace({ api, photos, pool, picks: chosen, momentOf = {}, verdicts = {}, relax = [], exclude = [], detailOf, altsOf, signal, onProgress }) {
+  const turnedDown = new Set(exclude);
   // Issue codes the user said are fine (re-roll toggles) don't count against a photo.
   const isFlagged = (i) => (verdicts[i] ?? []).some((c) => !relax.includes(c));
   const peopleOf = (i) => pool.find((p) => p.index === i)?.people ?? null;
@@ -324,7 +325,7 @@ async function reviewAndReplace({ api, photos, pool, picks: chosen, momentOf = {
   const kept = picks.filter((i) => !flagged.includes(i));
   const keptMoments = new Set(kept.map((k) => momentKey(momentOf, k)));
   const ordered = pool
-    .filter(({ index }) => !picks.includes(index))
+    .filter(({ index }) => !picks.includes(index) && !turnedDown.has(index))
     .filter(({ index }) => !kept.some((k) => isSameScene(photos[index], photos[k])))
     .sort((a, b) => Number(keptMoments.has(momentKey(momentOf, a.index))) - Number(keptMoments.has(momentKey(momentOf, b.index))))
     .map((p) => p.index);
@@ -497,13 +498,16 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
  * @param {string[]} [relax] issue codes the user said are fine, e.g. ['eyes_closed']
  */
 export async function reroll({ api, photos, results, count, mood, note = '', reason = '', relax = [], detailOf, signal }) {
-  const pool = results.pool?.length ? results.pool : results.scores.slice().sort((a, b) => b.score - a.score);
+  const rejected = new Set(results.rejected ?? []);
+  const pool = (results.pool?.length ? results.pool : results.scores.slice().sort((a, b) => b.score - a.score)).filter(
+    ({ index }) => !rejected.has(index)
+  );
   const { selectedIndices, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, reason, signal });
   if (!detailOf || !api.review) return { selectedIndices, momentOf, momentCount, review: results.review };
   // Earlier verdicts are reused, so only photos new to this mix are reviewed.
   const verdicts = { ...(results.review?.verdicts ?? {}) };
   const altsOf = alternatesFor({ photos, groups: results.culled?.groups ?? [], pool, momentOf, picks: selectedIndices, prefer: results.prefer ?? [] });
-  const r = await reviewAndReplace({ api, photos, pool, picks: selectedIndices, momentOf, verdicts, relax, detailOf, altsOf, signal });
+  const r = await reviewAndReplace({ api, photos, pool, picks: selectedIndices, momentOf, verdicts, relax, exclude: [...rejected], detailOf, altsOf, signal });
   return { selectedIndices: r.selectedIndices, momentOf, momentCount, relax, review: { verdicts: r.verdicts, replaced: r.replaced } };
 }
 
@@ -512,15 +516,16 @@ export async function reroll({ api, photos, results, count, mood, note = '', rea
  * been flagged and doesn't repeat a scene already in the set.
  * @returns {number[] | null} the new selection, or null when there's nothing left to swap in
  */
-export function swapPick({ photos, results, index }) {
+export function swapPick({ photos, results, index, exclude = results.rejected ?? [] }) {
   const picks = results.selectedIndices;
+  const turnedDown = new Set([...exclude, index]);
   const verdicts = results.review?.verdicts ?? {};
   const relax = results.relax ?? [];
   const isFlagged = (c) => (verdicts[c] ?? []).some((x) => !relax.includes(x));
   const others = picks.filter((i) => i !== index);
   const momentOf = results.momentOf ?? {};
   const pool = results.pool?.length ? results.pool : [...results.scores].sort((a, b) => b.score - a.score);
-  const fresh = pool.filter(({ index: c }) => !picks.includes(c) && !isFlagged(c));
+  const fresh = pool.filter(({ index: c }) => !picks.includes(c) && !isFlagged(c) && !turnedDown.has(c));
   const newMoment = (c) => !others.some((k) => momentKey(momentOf, k) === momentKey(momentOf, c));
   const noLookalike = (c) => !others.some((k) => isSameScene(photos[c], photos[k]));
   const pick =
@@ -530,6 +535,46 @@ export function swapPick({ photos, results, index }) {
     fresh[0];
   if (!pick) return null;
   return picks.map((i) => (i === index ? pick.index : i));
+}
+
+/**
+ * Replace several picks at once, keeping every other pick in its place. Each slot gets the best
+ * unused shot (same rules as a single swap: a new moment first, no look-alike of a kept pick, shots
+ * that already passed the check preferred). Then only the newcomers get the final check (no new
+ * selection request), and any that fail are replaced again. Replaced photos never come back.
+ * @returns {Promise<{ selectedIndices: number[], rejected: number[], review: object, replacedCount: number }>}
+ */
+export async function replacePicks({ api, photos, results, indices, detailOf, signal }) {
+  const rejected = [...new Set([...(results.rejected ?? []), ...indices])];
+  let picks = [...results.selectedIndices];
+  let replacedCount = 0;
+  for (const index of indices) {
+    const next = swapPick({ photos, results: { ...results, selectedIndices: picks }, index, exclude: rejected });
+    if (!next) continue;
+    picks = next;
+    replacedCount++;
+  }
+  let review = results.review ?? { verdicts: {}, replaced: [] };
+  if (detailOf && api.review && replacedCount) {
+    const pool = (results.pool?.length ? results.pool : [...results.scores].sort((a, b) => b.score - a.score)).filter(
+      ({ index }) => !rejected.includes(index)
+    );
+    const r = await reviewAndReplace({
+      api,
+      photos,
+      pool,
+      picks,
+      momentOf: results.momentOf ?? {},
+      verdicts: { ...(review.verdicts ?? {}) }, // kept picks already have verdicts: only newcomers are checked
+      relax: results.relax ?? [],
+      exclude: rejected,
+      detailOf,
+      signal,
+    });
+    picks = r.selectedIndices;
+    review = { verdicts: r.verdicts, replaced: review.replaced ?? [] };
+  }
+  return { selectedIndices: picks, rejected, review, replacedCount };
 }
 
 /** Captions for a set of picks: every pick's scene description in order, plus the first few images. */

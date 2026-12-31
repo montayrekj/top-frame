@@ -2,7 +2,7 @@
 // only the `platform/*` adapters it imports need native implementations.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiClient } from './api';
-import { curate, recaption, reroll, swapPick } from './curate';
+import { curate, recaption, reroll, swapPick, replacePicks } from './curate';
 import { mapLimit, withTimeout } from './async';
 import { MAX_SELECT } from './config';
 import { preparePhoto, releasePhoto, prepareConcurrency, prepareDetail } from '../platform/photos';
@@ -44,6 +44,7 @@ export function useCurator() {
   const [results, setResults] = useState(null);
   const [recaptioning, setRecaptioning] = useState(false);
   const [rerolling, setRerolling] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState('');
   const abortRef = useRef(null);
   const photosRef = useRef(photos);
@@ -228,18 +229,43 @@ export function useCurator() {
       if (!results) return false;
       const next = swapPick({ photos, results, index });
       if (!next) return null;
-      setResults((prev) => (prev ? { ...prev, selectedIndices: next } : prev));
+      // a photo you swapped away doesn't come back in later swaps or replacements
+      setResults((prev) =>
+        prev ? { ...prev, selectedIndices: next, rejected: [...new Set([...(prev.rejected ?? []), index])] } : prev
+      );
       return next[results.selectedIndices.indexOf(index)]; // the photo now in that slot
     },
     [photos, results]
   );
-  const removeResultPick = useCallback((index) => {
-    setResults((prev) =>
-      prev && prev.selectedIndices.length > 1
-        ? { ...prev, selectedIndices: prev.selectedIndices.filter((i) => i !== index) }
-        : prev
-    );
+  const removeResultPicks = useCallback((indices) => {
+    setResults((prev) => {
+      if (!prev) return prev;
+      const left = prev.selectedIndices.filter((i) => !indices.includes(i));
+      if (!left.length) return prev; // always keep at least one
+      return { ...prev, selectedIndices: left, rejected: [...new Set([...(prev.rejected ?? []), ...indices])] };
+    });
   }, []);
+  const removeResultPick = useCallback((index) => removeResultPicks([index]), [removeResultPicks]);
+
+  /** Replace several picks at once (free selection; only the newcomers get the final check). */
+  const replaceResultPicks = useCallback(
+    async (indices) => {
+      if (!results || replacing || !indices.length) return 0;
+      setReplacing(true);
+      setError('');
+      try {
+        const r = await replacePicks({ api, photos, results, indices, detailOf: prepareDetail });
+        setResults((prev) => (prev ? { ...prev, selectedIndices: r.selectedIndices, rejected: r.rejected, review: r.review } : prev));
+        return r.replacedCount;
+      } catch (err) {
+        setError(err.message);
+        return 0;
+      } finally {
+        setReplacing(false);
+      }
+    },
+    [api, photos, results, replacing]
+  );
 
   /** Fresh captions & songs for the current selection, without re-scoring. */
   const newCaptions = useCallback(async () => {
@@ -299,6 +325,9 @@ export function useCurator() {
     rerollPicks,
     swapResultPick,
     removeResultPick,
+    removeResultPicks,
+    replaceResultPicks,
+    replacing,
     startOver,
   };
 }

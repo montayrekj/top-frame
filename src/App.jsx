@@ -62,6 +62,9 @@ export default function App() {
     rerollPicks,
     swapResultPick,
     removeResultPick,
+    removeResultPicks,
+    replaceResultPicks,
+    replacing,
     startOver,
   } = curator;
   const trial = useTrial();
@@ -352,6 +355,9 @@ export default function App() {
             rerolling={rerolling}
             onSwapPick={swapResultPick}
             onRemovePick={removeResultPick}
+            onReplacePicks={replaceResultPicks}
+            onRemovePicks={removeResultPicks}
+            replacing={replacing}
             recaptioning={recaptioning}
             onAdjust={startOver}
             onNewPost={clearAll}
