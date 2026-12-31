@@ -148,6 +148,7 @@ const ISSUE_LABEL = {
   obstructed: 'Blocked view',
   blurry: 'Blurry',
   weak_overall: 'Not a keeper',
+  better_frame: 'Better frame',
 };
 
 const sceneText = (s) => {
@@ -212,7 +213,8 @@ function CheckLoupe({ photos, feed, picks, active }) {
   const index = item ? item.index : picks.length ? picks[tick % picks.length] : null;
   const photo = index !== null && photos[index];
   if (!photo) return null;
-  const issue = item?.issues?.find((x) => x !== 'weak_overall') ?? item?.issues?.[0];
+  const betterFrame = item && Number.isInteger(item.best) && item.best !== item.index;
+  const issue = betterFrame ? 'better_frame' : (item?.issues?.find((x) => x !== 'weak_overall') ?? item?.issues?.[0]);
   return (
     <>
       <div className="vf">
@@ -233,7 +235,9 @@ function CheckLoupe({ photos, feed, picks, active }) {
         {!item
           ? 'Looking closer at every face'
           : issue
-            ? `${ISSUE_LABEL[issue] ?? 'Not a keeper'}. Finding a better shot.`
+            ? betterFrame
+              ? 'A better frame of this moment. Swapping it in.'
+              : `${ISSUE_LABEL[issue] ?? 'Not a keeper'}. Finding a better shot.`
             : 'Everyone looks good in this one'}
       </p>
     </>

@@ -93,6 +93,12 @@ app.post(
     const { items } = body;
     requirePhotos(items?.map?.((i) => i?.photo), 'photos');
     if (!items.every((i) => Number.isInteger(i.index))) throw new BadRequest('Each photo needs an index.');
+    // Alternate frames of the same moment, for the best-frame comparison (at most 2 per photo).
+    for (const it of items) {
+      it.alternates = Array.isArray(it.alternates)
+        ? it.alternates.filter((a) => Number.isInteger(a?.index) && isPhoto(a?.photo)).slice(0, 2)
+        : [];
+    }
     const detail = body.detail === 'medium' ? 'medium' : 'high';
     return { reviews: await reviewPhotos({ items, detail }) };
   })
@@ -121,6 +127,8 @@ app.post(
       mood: moodOf(body),
       note: noteOf(body),
       previous,
+      // Optional: why the user is re-rolling ("more candids", "no eating shots").
+      reason: String(body.reason ?? '').slice(0, 300),
     });
   })
 );

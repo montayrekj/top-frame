@@ -942,6 +942,32 @@ a {
   flex: 1 1 220px;
 }
 
+.reroll-group {
+  border: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.reroll-group legend {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.reroll-chips {
+  margin-inline: 0;
+  padding-inline: 0;
+  flex-wrap: wrap;
+}
+
+.reroll-text {
+  display: block;
+  margin: 16px 0 18px;
+}
+
 .preview-actions {
   display: flex;
   gap: 8px;

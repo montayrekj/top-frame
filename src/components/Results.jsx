@@ -120,6 +120,74 @@ function Carousel({ picks, stale, onSwap, onRemove, altOf = (p) => p.name }) {
   );
 }
 
+const REROLL_RELAX = [
+  { code: 'eyes_closed', label: 'Closed eyes are fine' },
+  { code: 'awkward_mouth', label: 'Eating & drinking are fine' },
+];
+const REROLL_IDEAS = ['More candids', 'More group shots', 'More details & decor', 'Fewer ceremony shots'];
+
+/** Re-roll with an optional reason: what the check may let through, and what to change in the mix. */
+function RerollSheet({ open, onClose, onReroll, initialRelax = [] }) {
+  const [relax, setRelax] = useState(initialRelax);
+  const [ideas, setIdeas] = useState([]);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (open) setRelax(initialRelax);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const toggle = (list, setList, v) => setList(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const go = () => {
+    const reason = [...ideas, text.trim()].filter(Boolean).join('. ');
+    onReroll({ reason, relax });
+    onClose();
+    setIdeas([]);
+    setText('');
+  };
+  return (
+    <Sheet open={open} onClose={onClose} labelledBy="reroll-title" className="reroll-sheet">
+      <button className="icon-btn sheet-close" onClick={onClose} aria-label="Close">
+        <IconClose />
+      </button>
+      <h2 id="reroll-title" className="pro-title">
+        Re-roll your picks
+      </h2>
+      <p className="pro-lede">Say what to change, or just re-roll. Your captions stay.</p>
+      <fieldset className="reroll-group">
+        <legend>What’s fine by you</legend>
+        {REROLL_RELAX.map((r) => (
+          <label key={r.code} className="switch-row">
+            <input type="checkbox" checked={relax.includes(r.code)} onChange={() => toggle(relax, setRelax, r.code)} />
+            <span>{r.label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="reroll-group">
+        <legend>More of what</legend>
+        <div className="chips reroll-chips">
+          {REROLL_IDEAS.map((idea) => (
+            <button key={idea} type="button" className="chip" aria-pressed={ideas.includes(idea)} onClick={() => toggle(ideas, setIdeas, idea)}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label className="reroll-text">
+        <span className="visually-hidden">Anything else</span>
+        <input
+          className="input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Anything else? e.g. more of the kids"
+          maxLength={200}
+        />
+      </label>
+      <button className="btn btn-primary btn-block" onClick={go}>
+        <IconRefresh size={18} /> Re-roll
+      </button>
+    </Sheet>
+  );
+}
+
 export default function Results({
   results,
   photos,
@@ -147,6 +215,7 @@ export default function Results({
   const [tone, setTone] = useState(captions[0]?.tone ?? 'heartfelt');
   const [busy, setBusy] = useState(false);
   const [flash, showFlash] = useFlash();
+  const [rerollOpen, setRerollOpen] = useState(false);
   const caption = captions.find((c) => c.tone === tone) ?? captions[0];
   const shareable = canSharePhotos();
 
@@ -193,13 +262,13 @@ export default function Results({
           <p className="results-sub">
             Picked from {photos.length} photos, in posting order.
             {results.review?.replaced?.length > 0 &&
-              ` Swapped out ${results.review.replaced.length} with closed eyes, awkward moments or clutter.`}
+              ` Swapped ${results.review.replaced.length} for a better frame or a cleaner shot (closed eyes, mid-word, clutter).`}
             {results.momentCount > 0 &&
               results.momentCount < picks.length &&
               ` Your roll has about ${results.momentCount} distinct moments, so a few appear twice from different angles.`}
           </p>
           {onReroll && (
-            <button className="btn-link" onClick={onReroll} disabled={rerolling}>
+            <button className="btn-link" onClick={() => setRerollOpen(true)} disabled={rerolling}>
               <IconRefresh size={16} className={rerolling ? 'spin' : ''} />
               {rerolling ? 'Re-rolling…' : 'Re-roll picks'}
             </button>
@@ -314,6 +383,15 @@ export default function Results({
           Start a new post
         </button>
       </div>
+
+      {onReroll && (
+        <RerollSheet
+          open={rerollOpen}
+          onClose={() => setRerollOpen(false)}
+          onReroll={onReroll}
+          initialRelax={results.relax ?? []}
+        />
+      )}
 
       <p className={`toast ${flash ? 'show' : ''}`} role="status" aria-live="polite">
         {flash && <IconCheck size={16} />}

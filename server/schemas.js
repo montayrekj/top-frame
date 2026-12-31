@@ -28,16 +28,28 @@ export const REVIEW_ISSUES = [
   'blurry',
 ];
 
+// Final check. Field order matters: the one-line note comes FIRST so the model describes what it
+// sees before it judges (more accurate, ~15 words a photo), then plain true/false questions.
 export const reviewSchema = {
   type: 'array',
   items: {
     type: 'object',
     properties: {
-      index: { type: 'integer', description: 'original_index from the [Photo … ] label' },
-      issues: { type: 'array', items: { type: 'string', enum: REVIEW_ISSUES } },
-      overall: { type: 'integer', minimum: 1, maximum: 10, description: 'Would a friend post this? 1–10' },
+      photo: { type: 'integer', description: 'The number from the [Photo N] label' },
+      eyes: { type: 'string', description: "Each main person's eyes, in a few words" },
+      mouths: { type: 'string', description: "Each main person's mouth, in a few words" },
+      foreground: { type: 'string', description: 'What is closest to the camera, and whether it covers part of the scene' },
+      blocked: { type: 'boolean' },
+      mid_word_or_bite: { type: 'boolean' },
+      eyes_shut: { type: 'boolean' },
+      awkward_face: { type: 'boolean' },
+      cluttered: { type: 'boolean' },
+      cut_off: { type: 'boolean' },
+      blurry: { type: 'boolean' },
+      borderline: { type: 'boolean', description: 'A close call that a picky friend might still reject' },
+      overall: { type: 'integer', minimum: 1, maximum: 10, description: 'Would a friend proudly post this? 1–10' },
     },
-    required: ['index', 'issues', 'overall'],
+    required: ['photo', 'eyes', 'mouths', 'foreground', 'blocked', 'mid_word_or_bite', 'eyes_shut', 'awkward_face', 'cluttered', 'cut_off', 'blurry', 'borderline', 'overall'],
   },
 };
 
@@ -56,7 +68,15 @@ export const selectionSchema = {
       description: 'Every candidate, grouped into moments: each group is a list of original_index values',
       items: { type: 'array', items: { type: 'integer' } },
     },
-    picks: { type: 'array', description: 'Chosen original_index values in carousel order', items: { type: 'integer' } },
+    picks: {
+      type: 'array',
+      description: 'Chosen photos in carousel order, each with a one-line reason',
+      items: {
+        type: 'object',
+        properties: { index: { type: 'integer' }, reason: { type: 'string' } },
+        required: ['index', 'reason'],
+      },
+    },
   },
   required: ['moments', 'picks'],
 };

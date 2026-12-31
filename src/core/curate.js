@@ -16,8 +16,8 @@ const MAX_POOL_BIG = 100; // …up to this (384px copies keep it under the uploa
 const CAPTION_PHOTOS = 4; // captions read every pick's scene description, plus a few images for the look
 // Final review: group shots (3+ people) get the high-detail look; photos without people are skipped.
 const REVIEW_GROUP = 3;
-const REVIEW_BATCH = 8; // photos per /api/review request (also packed by size): small = fast in parallel
-const REVIEW_CONCURRENCY = 6;
+const REVIEW_BATCH = 8; // IMAGES per /api/review request, alternates included (measured: accuracy drops with more)
+const REVIEW_CONCURRENCY = 6; // ~7–9 small requests for a 50-photo pick
 const PREP_CONCURRENCY = 2; // large copies decode the originals: keep memory low on phones
 // Vercel rejects request bodies over 4.5 MB (before our server sees them). Detailed camera photos can
 // be 150 KB+ each even at 640px, so every request is packed by size, not just by photo count.
@@ -45,7 +45,7 @@ export const poolSizeFor = (count, total) =>
  * Top-up: if the selector returned fewer, add the best remaining candidates, preferring ones that
  * don't look like the same scene as anything already picked.
  */
-async function pickFromPool({ api, photos, pool, count, mood, note, previous, signal }) {
+async function pickFromPool({ api, photos, pool, count, mood, note, previous, reason, signal }) {
   const sceneOf = (i) => pool.find((p) => p.index === i)?.scene;
   const uploads = photos.map((p) => p.upload);
   // One request carries every candidate: 640px copies when they fit, otherwise the 384px copies.
@@ -68,6 +68,7 @@ async function pickFromPool({ api, photos, pool, count, mood, note, previous, si
       mood,
       note,
       previous,
+      reason,
     },
     signal
   );
@@ -160,11 +161,32 @@ function enforceMoments({ photos, sent, picks, count, momentOf }) {
 }
 
 /**
+ * Alternate frames to compare a pick against (at most 2): its look-alike burst siblings the device
+ * set aside (sharpest first), then other shortlist shots of the same moment that weren't picked.
+ * A frame the user chose themselves is never second-guessed.
+ */
+const MAX_ALTERNATES = 1; // measured: a 2nd alternate rarely won and nearly doubled the check's cost
+function alternatesFor({ photos, groups = [], pool, momentOf = {}, picks, prefer = [] }) {
+  const groupOf = new Map();
+  groups.forEach((g) => g.forEach((i) => groupOf.set(i, g)));
+  const chosenByUser = new Set(prefer);
+  return (i) => {
+    if (chosenByUser.has(i)) return [];
+    const sharp = (a, b) => (photos[b].sharpness ?? -1) - (photos[a].sharpness ?? -1);
+    const burst = (groupOf.get(i) ?? []).filter((x) => x !== i && !picks.includes(x)).sort(sharp);
+    const sameMoment = pool
+      .map((p) => p.index)
+      .filter((x) => x !== i && !picks.includes(x) && !burst.includes(x) && i in momentOf && momentOf[x] === momentOf[i]);
+    return [...burst, ...sameMoment].slice(0, MAX_ALTERNATES);
+  };
+}
+
+/**
  * Close-look review of `indices` (only those not already in `verdicts`). Photos with no people skip
  * the AI (nothing to blink); a photo whose large copy can't be made is treated as fine.
  * Mutates and returns `verdicts`: index → issues[] ([] = fine).
  */
-async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdicts, signal, onReviewed }) {
+async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdicts, bestOf = {}, overallOf = {}, altsOf, signal, onReviewed }) {
   const todo = indices.filter((i) => !(i in verdicts));
   for (const i of todo) if (peopleOf(i) === 0) verdicts[i] = [];
   const need = todo.filter((i) => !(i in verdicts));
@@ -172,7 +194,17 @@ async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdict
 
   const prepared = await mapLimit(need, PREP_CONCURRENCY, async (i) => {
     try {
-      return { index: i, photo: await detailOf(photos[i]) };
+      const photo = await detailOf(photos[i]);
+      // Alternate frames of the same moment (burst siblings first): the check picks the best one.
+      const alternates = [];
+      for (const a of altsOf?.(i) ?? []) {
+        try {
+          alternates.push({ index: a, photo: await detailOf(photos[a]) });
+        } catch {
+          // skip a frame that can't be read
+        }
+      }
+      return { index: i, photo, alternates };
     } catch {
       verdicts[i] = [];
       return null;
@@ -184,7 +216,18 @@ async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdict
   const requests = [];
   for (const [detail, list] of Object.entries(groups)) {
     for (let start = 0; start < list.length; ) {
-      const chunk = fitRequest(list.slice(start, start + REVIEW_BATCH), (it) => it.photo);
+      // Pack by image count (alternates included) and by size.
+      let images = 0;
+      let take = 0;
+      for (const it of list.slice(start)) {
+        const n = 1 + (it.alternates?.length ?? 0);
+        if (take > 0 && images + n > REVIEW_BATCH) break;
+        images += n;
+        take++;
+      }
+      const chunk = fitRequest(list.slice(start, start + take), (it) => ({
+        data: { length: [it.photo, ...(it.alternates ?? []).map((a) => a.photo)].reduce((n, p) => n + sizeOf(p), 0) },
+      }));
       requests.push({ detail, chunk });
       start += chunk.length;
     }
@@ -192,47 +235,113 @@ async function reviewIndices({ api, photos, indices, peopleOf, detailOf, verdict
   await mapLimit(requests, REVIEW_CONCURRENCY, async ({ detail, chunk }) => {
     try {
       const { reviews } = await api.review({ items: chunk, detail }, signal);
-      for (const { index, issues } of reviews) verdicts[index] = issues ?? [];
+      for (const { index, best, issues, overall } of reviews) {
+        if (Number.isFinite(overall)) overallOf[Number.isInteger(best) ? best : index] = overall;
+        if (Number.isInteger(best) && best !== index) {
+          // A better frame of the same moment: it takes the pick's place; its verdict is the one given.
+          bestOf[index] = best;
+          verdicts[best] = issues ?? [];
+          verdicts[index] = ['better_frame'];
+        } else {
+          verdicts[index] = issues ?? [];
+        }
+      }
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
       for (const it of chunk) verdicts[it.index] ??= []; // review is a bonus: never fail the curation
     }
-    onReviewed?.(chunk.length, chunk.map((it) => ({ index: it.index, issues: verdicts[it.index] ?? [] })));
+    onReviewed?.(chunk.length, chunk.map((it) => ({ index: it.index, best: bestOf[it.index] ?? it.index, issues: verdicts[it.index] ?? [] })));
   });
   return verdicts;
+}
+
+/**
+ * A second, independent look (no cache, no alternates). Used before trusting a "clean" verdict that
+ * changes the set: with a check that's right ~85–90% of the time, picking whichever frame or
+ * stand-in looks cleanest tends to pick the one where the check missed the problem (measured on a
+ * real roll: a blocked frame and a mid-chew shot got in exactly that way).
+ */
+async function secondLook({ api, photos, indices, peopleOf, detailOf, signal }) {
+  const fresh = {};
+  const todo = [...new Set(indices)];
+  if (todo.length) await reviewIndices({ api, photos, indices: todo, peopleOf, detailOf, verdicts: fresh, signal });
+  return fresh;
 }
 
 /**
  * Review the picks; replace flagged ones in place with clean candidates from the pool (one round).
  * A flagged pick stays only when no clean replacement exists.
  */
-async function reviewAndReplace({ api, photos, pool, picks, momentOf = {}, verdicts = {}, detailOf, signal, onProgress }) {
+async function reviewAndReplace({ api, photos, pool, picks: chosen, momentOf = {}, verdicts = {}, relax = [], detailOf, altsOf, signal, onProgress }) {
+  // Issue codes the user said are fine (re-roll toggles) don't count against a photo.
+  const isFlagged = (i) => (verdicts[i] ?? []).some((c) => !relax.includes(c));
   const peopleOf = (i) => pool.find((p) => p.index === i)?.people ?? null;
   let reviewed = 0;
-  const total = picks.length;
+  const total = chosen.length;
   const report = (n, latest = []) =>
-    onProgress?.({ stage: 'review', done: (reviewed += n), total: Math.max(total, reviewed), shortlist: picks.slice(0, 9), latest });
-  onProgress?.({ stage: 'review', done: 0, total, shortlist: picks.slice(0, 9) });
+    onProgress?.({ stage: 'review', done: (reviewed += n), total: Math.max(total, reviewed), shortlist: chosen.slice(0, 9), latest });
+  onProgress?.({ stage: 'review', done: 0, total, shortlist: chosen.slice(0, 9) });
 
-  await reviewIndices({ api, photos, indices: picks, peopleOf, detailOf, verdicts, signal, onReviewed: report });
-  const flagged = picks.filter((i) => verdicts[i]?.length);
-  if (!flagged.length) return { selectedIndices: picks, verdicts, replaced: [] };
+  const bestOf = {};
+  const overallOf = {};
+  await reviewIndices({ api, photos, indices: chosen, peopleOf, detailOf, verdicts, bestOf, overallOf, altsOf, signal, onReviewed: report });
 
-  // Candidates: best remaining shortlist photos that don't repeat a scene already kept.
+  // Second look before trusting "clean": every better-frame swap, and borderline picks (clean but
+  // rated 7 or lower). Either look can flag a photo.
+  const swaps = chosen.filter((i) => bestOf[i] !== undefined && !chosen.includes(bestOf[i]));
+  const borderline = chosen.filter(
+    (i) => bestOf[i] === undefined && !isFlagged(i) && peopleOf(i) !== 0 && (overallOf[i] ?? 10) <= 7
+  );
+  const second = await secondLook({ api, photos, indices: [...swaps.map((i) => bestOf[i]), ...borderline], peopleOf, detailOf, signal });
+  for (const i of swaps) {
+    const alt = bestOf[i];
+    if ((second[alt] ?? []).some((c) => !relax.includes(c))) {
+      // the "better" frame didn't hold up: drop the swap; the pick goes to normal replacement
+      verdicts[alt] = second[alt];
+      delete bestOf[i];
+      verdicts[i] = ['second_look'];
+    }
+  }
+  for (const i of borderline) if ((second[i] ?? []).length) verdicts[i] = second[i];
+
+  // Better frames of the same moment step into their pick's slot.
+  const replaced = [];
+  const used = new Set(chosen);
+  const picks = chosen.map((i) => {
+    const best = bestOf[i];
+    // An alternate fills one slot only (two picks can share a moment-mate).
+    if (best === undefined || used.has(best)) return i;
+    used.add(best);
+    replaced.push({ from: i, to: best, issues: ['better_frame'] });
+    return best;
+  });
+  const flagged = picks.filter(isFlagged);
+  if (!flagged.length) return { selectedIndices: picks, verdicts, replaced };
+
+  // Candidates: best remaining shortlist photos that don't repeat a scene already kept, new moments
+  // first. Up to two rounds, each confirmed by a second look, so a flagged pick isn't kept just
+  // because the first few stand-ins didn't hold up (measured: that let two caught photos back in).
   const kept = picks.filter((i) => !flagged.includes(i));
   const keptMoments = new Set(kept.map((k) => momentKey(momentOf, k)));
-  const candidates = pool
-    .filter(({ index }) => !picks.includes(index) && !(verdicts[index]?.length))
+  const ordered = pool
+    .filter(({ index }) => !picks.includes(index))
     .filter(({ index }) => !kept.some((k) => isSameScene(photos[index], photos[k])))
-    // prefer a different moment; a flagged pick's own moment-mates are fine stand-ins for it
     .sort((a, b) => Number(keptMoments.has(momentKey(momentOf, a.index))) - Number(keptMoments.has(momentKey(momentOf, b.index))))
-    .slice(0, flagged.length * 2)
     .map((p) => p.index);
-  await reviewIndices({ api, photos, indices: candidates, peopleOf, detailOf, verdicts, signal, onReviewed: report });
-
-  const clean = candidates.filter((i) => !verdicts[i]?.length);
+  const clean = [];
+  let cursor = 0;
+  for (let round = 0; round < 2 && clean.length < flagged.length && cursor < ordered.length; round++) {
+    const take = (flagged.length - clean.length) * 2 + 2;
+    const batch = ordered.slice(cursor, cursor + take).filter((i) => !isFlagged(i));
+    cursor += take;
+    // Stand-ins are checked on their own (no alternates): only the picks themselves get the comparison.
+    await reviewIndices({ api, photos, indices: batch, peopleOf, detailOf, verdicts, signal, onReviewed: report });
+    const firstClean = batch.filter((i) => !isFlagged(i));
+    const confirm = await secondLook({ api, photos, indices: firstClean, peopleOf, detailOf, signal });
+    for (const [i, issues] of Object.entries(confirm)) if (issues.some((c) => !relax.includes(c))) verdicts[i] = issues;
+    clean.push(...firstClean.filter((i) => !isFlagged(i)));
+  }
   const next = [...picks];
-  const replaced = [];
   for (const bad of flagged) {
     const slot = next.indexOf(bad);
     const others = next.filter((k) => k !== bad);
@@ -271,7 +380,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   const uploads = photos.map((p) => p.upload);
 
   // 0. Free, on-device: one sharp frame per look-alike group; clearly blurry ones set aside.
-  const { send, similar, blurry } = cullRoll(photos, { includeBlurry, prefer });
+  const { send, similar, blurry, groups } = cullRoll(photos, { includeBlurry, prefer });
 
   // 1. Score what's left, a few batches at a time. The server labels photos by position in the
   //    batch list, so we map those positions back to roll indices.
@@ -343,6 +452,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
   let selectedIndices = chosen;
   let review = { verdicts: {}, replaced: [] };
   if (detailOf && api.review) {
+    const altsOf = alternatesFor({ photos, groups, pool, momentOf, picks: chosen, prefer });
     const r = await reviewAndReplace({
       api,
       photos,
@@ -350,6 +460,7 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
       picks: chosen,
       momentOf,
       detailOf,
+      altsOf,
       signal,
       onProgress: (p) => {
         Object.assign(reviewing, { done: p.done, total: p.total });
@@ -371,7 +482,8 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
     captions,
     songs,
     draft: draft || '',
-    culled: { similar, blurry },
+    culled: { similar, blurry, groups },
+    prefer, // frames the user chose themselves: never second-guessed by the best-frame check
     pool: pool.map(({ index, score, people, scene }) => ({ index, score, people, scene })), // kept for re-roll and swaps
   };
 }
@@ -380,14 +492,19 @@ export async function curate({ api, photos, mood, note = '', count, includeBlurr
  * Re-roll: a different mix from the same shortlist. One selection request; no re-scoring, and the
  * captions are kept.
  */
-export async function reroll({ api, photos, results, count, mood, note = '', detailOf, signal }) {
+/**
+ * @param {string} [reason] optional: what the user wants this time ("more candids")
+ * @param {string[]} [relax] issue codes the user said are fine, e.g. ['eyes_closed']
+ */
+export async function reroll({ api, photos, results, count, mood, note = '', reason = '', relax = [], detailOf, signal }) {
   const pool = results.pool?.length ? results.pool : results.scores.slice().sort((a, b) => b.score - a.score);
-  const { selectedIndices, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, signal });
+  const { selectedIndices, momentOf, momentCount } = await pickFromPool({ api, photos, pool, count, mood, note, previous: results.selectedIndices, reason, signal });
   if (!detailOf || !api.review) return { selectedIndices, momentOf, momentCount, review: results.review };
   // Earlier verdicts are reused, so only photos new to this mix are reviewed.
   const verdicts = { ...(results.review?.verdicts ?? {}) };
-  const r = await reviewAndReplace({ api, photos, pool, picks: selectedIndices, momentOf, verdicts, detailOf, signal });
-  return { selectedIndices: r.selectedIndices, momentOf, momentCount, review: { verdicts: r.verdicts, replaced: r.replaced } };
+  const altsOf = alternatesFor({ photos, groups: results.culled?.groups ?? [], pool, momentOf, picks: selectedIndices, prefer: results.prefer ?? [] });
+  const r = await reviewAndReplace({ api, photos, pool, picks: selectedIndices, momentOf, verdicts, relax, detailOf, altsOf, signal });
+  return { selectedIndices: r.selectedIndices, momentOf, momentCount, relax, review: { verdicts: r.verdicts, replaced: r.replaced } };
 }
 
 /**
@@ -398,10 +515,12 @@ export async function reroll({ api, photos, results, count, mood, note = '', det
 export function swapPick({ photos, results, index }) {
   const picks = results.selectedIndices;
   const verdicts = results.review?.verdicts ?? {};
+  const relax = results.relax ?? [];
+  const isFlagged = (c) => (verdicts[c] ?? []).some((x) => !relax.includes(x));
   const others = picks.filter((i) => i !== index);
   const momentOf = results.momentOf ?? {};
   const pool = results.pool?.length ? results.pool : [...results.scores].sort((a, b) => b.score - a.score);
-  const fresh = pool.filter(({ index: c }) => !picks.includes(c) && !(verdicts[c]?.length));
+  const fresh = pool.filter(({ index: c }) => !picks.includes(c) && !isFlagged(c));
   const newMoment = (c) => !others.some((k) => momentKey(momentOf, k) === momentKey(momentOf, c));
   const noLookalike = (c) => !others.some((k) => isSameScene(photos[c], photos[k]));
   const pick =

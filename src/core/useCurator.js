@@ -196,7 +196,7 @@ export function useCurator() {
 
   /** A different mix from the same shortlist: one selection request, scores and captions kept.
    *  Doesn't count as a new curation. */
-  const rerollPicks = useCallback(async () => {
+  const rerollPicks = useCallback(async ({ reason = '', relax = [] } = {}) => {
     if (!results || rerolling) return;
     setRerolling(true);
     setError('');
@@ -208,10 +208,12 @@ export function useCurator() {
         count: results.selectedIndices.length,
         mood,
         note: note.trim(),
+        reason: reason.trim(),
+        relax,
         detailOf: prepareDetail,
       });
       setResults((prev) =>
-        prev ? { ...prev, selectedIndices, review, momentOf, momentCount, rerolls: (prev.rerolls ?? 0) + 1 } : prev
+        prev ? { ...prev, selectedIndices, review, momentOf, momentCount, relax, rerolls: (prev.rerolls ?? 0) + 1 } : prev
       );
     } catch (err) {
       setError(err.message);
